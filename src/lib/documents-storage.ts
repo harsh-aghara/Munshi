@@ -11,6 +11,7 @@ export interface SavedDocument {
   wordCount: number;
   draft: Draft;
   caseState?: CaseState | null;
+  isPinned?: boolean;
 }
 
 const STORAGE_KEY = 'munshi_saved_documents_v4';
@@ -95,5 +96,29 @@ export function deleteSavedDocument(id: string): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
   } catch (e) {
     console.error('Failed to delete document from localStorage', e);
+  }
+}
+
+export function togglePinDocument(id: string): SavedDocument[] {
+  try {
+    const docs = getSavedDocuments().map((d) => {
+      if (d.id === id) {
+        return { ...d, isPinned: !d.isPinned };
+      }
+      return d;
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
+    return docs;
+  } catch (e) {
+    console.error('Failed to toggle pin document in localStorage', e);
+    return getSavedDocuments();
+  }
+}
+
+export function clearAllSavedDocuments(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (e) {
+    console.error('Failed to clear saved documents from localStorage', e);
   }
 }

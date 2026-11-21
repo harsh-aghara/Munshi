@@ -18,6 +18,7 @@ import {
   Split,
   Eye,
   ChevronRight,
+  ChevronLeft,
   Layers,
 } from 'lucide-react';
 import type { CommandResult } from '@/contracts';
@@ -25,11 +26,13 @@ import type { CommandResult } from '@/contracts';
 interface QuickImprovementsRailProps {
   onToggleFactsDrawer: () => void;
   showFactsDrawer: boolean;
+  onCollapse?: () => void;
 }
 
 export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
   onToggleFactsDrawer,
   showFactsDrawer,
+  onCollapse,
 }) => {
   const {
     draft,
@@ -143,16 +146,28 @@ export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
   return (
     <aside
       aria-label="Quick Improvements"
-      className="hidden xl:flex flex-col w-56 shrink-0 p-3 bg-munshi-surface rounded-2xl border border-munshi-border shadow-xs sticky top-20 self-start space-y-4 select-none"
+      className="flex flex-col w-48 xl:w-52 shrink-0 p-3 bg-munshi-surface rounded-2xl border border-munshi-border shadow-xs sticky top-2 self-start space-y-3.5 select-none"
     >
       <div className="flex items-center justify-between pb-2 border-b border-munshi-border">
         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-munshi-muted">
           <Sparkles className="h-3.5 w-3.5 text-munshi-accent" />
           <span>Quick Actions</span>
         </div>
-        <span className="text-[10px] text-munshi-muted/80 bg-munshi-surface-subtle px-1.5 py-0.5 rounded font-mono">
-          AI
-        </span>
+        <div className="flex items-center gap-1">
+          <span className="text-[10px] text-munshi-muted/80 bg-munshi-surface-subtle px-1.5 py-0.5 rounded font-mono">
+            AI
+          </span>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              className="p-1 rounded-md text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+              title="Collapse Quick Actions"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Primary Tone & Polish Actions */}
@@ -260,7 +275,7 @@ export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
             ) : (
               <Volume2 className="h-3.5 w-3.5 text-munshi-accent" />
             )}
-            <span>{isPlayingTTS ? 'Stop Bulbul' : 'Bulbul read aloud'}</span>
+            <span>{isPlayingTTS ? 'Stop reading' : 'Read aloud'}</span>
           </span>
         </button>
 

@@ -407,7 +407,7 @@ export const SetupBar: React.FC = () => {
                   }`}
                 >
                   <span>{t('setup.auto_detect', prefs.uiLang)}</span>
-                  <span className="text-[10px] text-slate-400">Sarvam Saaras</span>
+                  <span className="text-[10px] text-munshi-muted">AI Speech</span>
                 </button>
                 <div className="my-1 border-t border-slate-100" />
                 <div className="space-y-0.5">

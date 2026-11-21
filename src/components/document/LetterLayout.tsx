@@ -60,13 +60,13 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
   };
 
   return (
-    <div className="layout-letter mx-auto max-w-3xl space-y-6 text-sm text-slate-900 leading-relaxed font-normal">
+    <div className="layout-letter mx-auto max-w-2xl space-y-3.5 sm:space-y-4 text-xs sm:text-sm text-slate-900 leading-relaxed font-normal">
       {/* Sender and Date row */}
-      <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-slate-100 pb-4">
+      <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-100 pb-2.5">
         {sender && (
-          <div className="font-medium text-slate-700 max-w-xs flex-1 space-y-1.5">
+          <div className="font-medium text-slate-700 max-w-xs flex-1 space-y-1">
             {/* Sender Selection Options */}
-            <div className="flex flex-wrap items-center gap-1.5 no-print text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 no-print text-[10px]">
               <button
                 type="button"
                 onClick={handleUseMyProfile}
@@ -148,7 +148,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
 
       {/* Salutation */}
       {salutation && (
-        <div className="font-semibold text-slate-900 pt-1">
+        <div className="font-semibold text-slate-900 pt-0.5">
           <EditableBlock
             block={salutation}
             groundingPolicy={groundingPolicy}
@@ -159,7 +159,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
       )}
 
       {/* Body Blocks */}
-      <div className="space-y-4">
+      <div className="space-y-2.5 sm:space-y-3">
         {bodyBlocks.map((block) => (
           <EditableBlock
             key={block.id}
@@ -173,7 +173,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
 
       {/* Closing */}
       {closing && (
-        <div className="pt-4 max-w-xs font-medium text-slate-800">
+        <div className="pt-2 sm:pt-3 max-w-xs font-medium text-slate-800">
           <EditableBlock
             block={closing}
             groundingPolicy={groundingPolicy}
@@ -185,7 +185,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
 
       {/* Enclosures */}
       {enclosures && (
-        <div className="pt-4 text-xs text-slate-600 border-t border-slate-100">
+        <div className="pt-2 sm:pt-3 text-xs text-slate-600 border-t border-slate-100">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1.5">
             Enclosures:
           </div>
@@ -200,7 +200,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
 
       {/* Disclaimer block (locked official notice) */}
       {disclaimer && (
-        <div className="mt-8 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-500 italic">
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 text-xs text-slate-500 italic">
           <div className="text-slate-600 font-semibold mb-1">Official Notice</div>
           <EditableBlock
             block={disclaimer}

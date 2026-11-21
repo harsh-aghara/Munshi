@@ -184,7 +184,7 @@ export const FollowUpCard: React.FC = () => {
                       ? 'bg-munshi-accent text-white animate-pulse'
                       : 'text-munshi-accent hover:bg-munshi-accent-soft'
                   }`}
-                  title={isPlayingThis ? 'Stop read aloud' : 'Listen to question (Bulbul TTS)'}
+                  title={isPlayingThis ? 'Stop read aloud' : 'Listen to question'}
                 >
                   {isPlayingThis ? (
                     <Square className="h-4 w-4 fill-current text-white" />
@@ -202,7 +202,7 @@ export const FollowUpCard: React.FC = () => {
                   onChange={(e) =>
                     setActiveAnswers({ ...activeAnswers, [mf.key]: e.target.value })
                   }
-                  placeholder="Type your answer in your preferred language..."
+                  placeholder={t('consultation.answer_placeholder', prefs.uiLang)}
                   className="flex-1 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-1.5 text-xs text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent"
                 />
 

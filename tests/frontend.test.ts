@@ -201,3 +201,96 @@ test('Zustand store: in-place block editing updates draft and commits to undo hi
   assert.equal(useMunshiStore.getState().draft?.blocks[0].text, 'સુધારેલ વિષય');
 });
 
+test('i18n: catalog coverage for all 11 languages supported by Munshi', () => {
+  const allLangs = [
+    'en-IN',
+    'hi-IN',
+    'bn-IN',
+    'gu-IN',
+    'kn-IN',
+    'ml-IN',
+    'mr-IN',
+    'or-IN',
+    'pa-IN',
+    'ta-IN',
+    'te-IN',
+  ];
+
+  for (const lang of allLangs) {
+    const title = t('app.title', lang);
+    assert.ok(title.length > 0, `Title missing for ${lang}`);
+    const newDraft = t('nav.new_draft', lang);
+    assert.ok(newDraft.length > 0, `nav.new_draft missing for ${lang}`);
+    const settings = t('settings.title', lang);
+    assert.ok(settings.length > 0, `settings.title missing for ${lang}`);
+    const heroTitle = t('home.hero_title', lang);
+    assert.ok(heroTitle.length > 0, `home.hero_title missing for ${lang}`);
+  }
+});
+
+test('Editor Consultation flow: asks follow-up questions before artifact drafting', () => {
+  useMunshiStore.getState().resetNewCase();
+
+  // Simulate prompt input resulting in understand output with follow-up questions
+  useMunshiStore.getState().setCaseState({
+    caseId: 'case_flow_test',
+    docType: 'grievance',
+    docTypeSource: 'user',
+    params: {},
+    inputLang: 'hi-IN',
+    segments: [],
+    evidence: [],
+    docs: [],
+    facts: [{ key: 'department', label: 'Department', value: 'Electricity Board', evidenceIds: [], confidence: 1, status: 'confirmed' }],
+    missing: [
+      { key: 'consumer_id', label: 'Consumer Number', question: 'What is your electricity meter or consumer ID?', required: true },
+      { key: 'billed_amount', label: 'Disputed Bill Amount', question: 'What was the disputed amount charged on your bill?', required: false },
+    ],
+    contacts: [],
+    round: 0,
+  });
+
+  // Draft should be null initially before user moves forward
+  assert.equal(useMunshiStore.getState().draft, null);
+
+  // User has follow-up questions available
+  const state = useMunshiStore.getState().caseState;
+  assert.ok(state);
+  assert.equal(state.missing.length, 2);
+  assert.equal(state.missing[0].key, 'consumer_id');
+});
+
+test('Document & Bill attachment flow: integrates attached docs into case state', () => {
+  useMunshiStore.getState().resetNewCase();
+
+  const sampleDoc = {
+    id: 'doc_bill_test',
+    name: 'electricity_bill_nov.pdf',
+    pages: 1,
+    markdown: '### Utility Bill\n- **Amount Due**: ₹14,280\n- **Consumer ID**: 10492847291',
+  };
+
+  useMunshiStore.getState().setCaseState({
+    caseId: 'case_bill_attached',
+    docType: 'billing_dispute',
+    docTypeSource: 'user',
+    params: { consumer_id: '10492847291', amount: '14280' },
+    inputLang: 'hi-IN',
+    segments: [{ id: 'seg_1', text: 'Bill is inflated', startMs: 0, endMs: 0, lang: 'hi-IN' }],
+    evidence: [{ id: 'ev_1', kind: 'document', docId: sampleDoc.id, snippet: 'Amount Due: ₹14,280' }],
+    docs: [sampleDoc],
+    facts: [{ key: 'amount', label: 'Amount', value: '14280', evidenceIds: ['ev_1'], confidence: 1, status: 'confirmed' }],
+    missing: [],
+    contacts: [],
+    round: 0,
+  });
+
+  const state = useMunshiStore.getState().caseState;
+  assert.ok(state);
+  assert.equal(state.docs.length, 1);
+  assert.equal(state.docs[0].name, 'electricity_bill_nov.pdf');
+  assert.equal(state.docType, 'billing_dispute');
+});
+
+
+

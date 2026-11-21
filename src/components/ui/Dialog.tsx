@@ -64,12 +64,12 @@ export const Dialog: React.FC<DialogProps> = ({
       onClick={(e) => {
         if (e.target === overlayRef.current) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#25231F]/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
     >
       <div
         className={twMerge(
           clsx(
-            'relative w-full rounded-2xl bg-[#FFFFFF] border border-[#E7E3DC] shadow-modal overflow-hidden animate-in zoom-in-95 duration-200',
+            'relative w-full rounded-2xl bg-munshi-surface border border-munshi-border shadow-modal overflow-hidden animate-in zoom-in-95 duration-200 text-munshi-foreground',
             maxWidthStyles,
             className
           )
@@ -77,15 +77,15 @@ export const Dialog: React.FC<DialogProps> = ({
       >
         {/* Header */}
         {(title || description) && (
-          <div className="flex items-start justify-between border-b border-[#E7E3DC] p-5">
+          <div className="flex items-start justify-between border-b border-munshi-border p-5">
             <div>
               {title && (
-                <h3 className="text-base font-semibold text-[#25231F] font-interface">
+                <h3 className="text-base font-semibold text-munshi-foreground font-interface">
                   {title}
                 </h3>
               )}
               {description && (
-                <p className="mt-1 text-xs text-[#77736D] leading-normal">{description}</p>
+                <p className="mt-1 text-xs text-munshi-muted leading-normal">{description}</p>
               )}
             </div>
             <IconButton
@@ -93,7 +93,7 @@ export const Dialog: React.FC<DialogProps> = ({
               variant="ghost"
               size="sm"
               onClick={onClose}
-              className="-mr-1 -mt-1 text-[#77736D] hover:text-[#25231F]"
+              className="-mr-1 -mt-1 text-munshi-muted hover:text-munshi-foreground"
             >
               <X className="w-4 h-4" />
             </IconButton>
@@ -101,11 +101,11 @@ export const Dialog: React.FC<DialogProps> = ({
         )}
 
         {/* Content */}
-        <div className="p-5 overflow-y-auto max-h-[calc(85vh-130px)]">{children}</div>
+        <div className="p-5 overflow-y-auto scrollbar-thin max-h-[calc(85vh-130px)]">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2.5 border-t border-[#E7E3DC] bg-[#F7F6F2]/50 px-5 py-3.5">
+          <div className="flex items-center justify-end gap-2.5 border-t border-munshi-border bg-munshi-surface-subtle/50 px-5 py-3.5">
             {footer}
           </div>
         )}

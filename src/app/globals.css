@@ -43,10 +43,11 @@
   --app-border: #E7E3DC;
 }
 
-html.dark {
+html.dark,
+.dark {
   --color-munshi-bg: #141413;
   --color-munshi-surface: #1E1D1B;
-  --color-munshi-surface-subtle: #282724;
+  --color-munshi-surface-subtle: #292825;
   --color-munshi-foreground: #F4F2EC;
   --color-munshi-muted: #9E9B93;
   --color-munshi-border: #383632;

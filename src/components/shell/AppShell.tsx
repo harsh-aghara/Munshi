@@ -123,9 +123,9 @@ export const AppShell: React.FC = () => {
       <Sidebar />
 
       {/* 2. Main Studio Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
-        <TopBar />
-        <main className="flex-1 relative overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 h-screen overflow-hidden">
+        {activeView !== 'home' && activeView !== 'editor' && activeView !== 'capture' && activeView !== 'settings' && <TopBar />}
+        <main className={`flex-1 relative ${activeView === 'home' ? 'overflow-hidden flex flex-col justify-center' : 'overflow-y-auto'}`}>
           {renderActiveView()}
         </main>
       </div>

@@ -16,18 +16,18 @@ export const NewCaseModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#25231F]/40 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150">
-      <div className="w-full max-w-sm rounded-2xl bg-[#FFFFFF] p-6 shadow-modal border border-[#E7E3DC] animate-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150">
+      <div className="w-full max-w-sm rounded-2xl bg-munshi-surface p-6 shadow-modal border border-munshi-border animate-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3 mb-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF0EE] text-[#B84B43]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 dark:bg-red-950/40 text-munshi-danger border border-red-200 dark:border-red-900/40">
             <AlertTriangle className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-semibold text-[#25231F]">
+          <h3 className="text-base font-semibold text-munshi-foreground">
             {t('app.new_case', prefs.uiLang)}
           </h3>
         </div>
 
-        <p className="text-xs text-[#77736D] leading-relaxed">
+        <p className="text-xs text-munshi-muted leading-relaxed">
           {t('app.new_case_confirm', prefs.uiLang)}
         </p>
 

@@ -12,7 +12,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="relative w-full">
         {icon && (
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[#77736D] pointer-events-none">
+          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-munshi-muted pointer-events-none">
             {icon}
           </div>
         )}
@@ -21,18 +21,18 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           disabled={disabled}
           className={twMerge(
             clsx(
-              'w-full rounded-xl border border-[#E7E3DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#25231F] placeholder:text-[#77736D]/60',
+              'w-full rounded-xl border border-munshi-border bg-munshi-surface px-3.5 py-2 text-sm text-munshi-foreground placeholder:text-munshi-muted/60',
               'transition-all duration-150',
-              'focus:border-[#8B4F35] focus:outline-none focus:ring-2 focus:ring-[#8B4F35]/15',
-              'disabled:bg-[#F7F6F2] disabled:text-[#77736D] disabled:cursor-not-allowed',
+              'focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15',
+              'disabled:bg-munshi-surface-subtle disabled:text-munshi-muted disabled:cursor-not-allowed',
               icon && 'pl-9.5',
-              error && 'border-[#B84B43] focus:border-[#B84B43] focus:ring-[#B84B43]/15',
+              error && 'border-munshi-danger focus:border-munshi-danger focus:ring-munshi-danger/15',
               className
             )
           )}
           {...props}
         />
-        {error && <p className="mt-1 text-xs text-[#B84B43]">{error}</p>}
+        {error && <p className="mt-1 text-xs text-munshi-danger">{error}</p>}
       </div>
     );
   }

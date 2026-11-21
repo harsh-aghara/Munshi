@@ -170,7 +170,7 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
   return (
     <div
       id="document-toolbar"
-      className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E7E3DC] bg-[#FFFFFF]/95 backdrop-blur-md px-4 sm:px-6 py-2.5 select-none"
+      className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b border-munshi-border bg-munshi-surface/95 backdrop-blur-md px-4 sm:px-6 py-2.5 select-none"
     >
       {/* Left controls: Back, Title / DocType, SaveStatus, Undo/Redo */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -179,7 +179,7 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           size="sm"
           variant="ghost"
           onClick={() => setActiveView('home')}
-          className="text-[#77736D] hover:text-[#25231F]"
+          className="text-munshi-muted hover:text-munshi-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
         </IconButton>
@@ -188,14 +188,14 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
         <SaveStatus lastSaved={new Date()} />
 
         {/* Undo / Redo & Version */}
-        <div className="flex items-center gap-1 border-l border-[#E7E3DC] pl-2 sm:pl-3">
+        <div className="flex items-center gap-1 border-l border-munshi-border pl-2 sm:pl-3">
           <IconButton
             label="Undo (Ctrl+Z)"
             size="xs"
             variant="ghost"
             disabled={draftHistoryIndex <= 0}
             onClick={undoDraft}
-            className="text-[#77736D] hover:text-[#25231F]"
+            className="text-munshi-muted hover:text-munshi-foreground"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </IconButton>
@@ -205,11 +205,11 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
             variant="ghost"
             disabled={draftHistoryIndex >= draftHistory.length - 1}
             onClick={redoDraft}
-            className="text-[#77736D] hover:text-[#25231F]"
+            className="text-munshi-muted hover:text-munshi-foreground"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </IconButton>
-          <span className="font-mono text-[11px] text-[#77736D] ml-1">
+          <span className="font-mono text-[11px] text-munshi-muted ml-1">
             v{draftHistoryIndex + 1}
           </span>
         </div>
@@ -219,10 +219,10 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleDiff}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
               showDiff
-                ? 'bg-[#F3E8E0] text-[#8B4F35] border-[#E0D0C5]'
-                : 'bg-[#FFFFFF] text-[#77736D] border-[#E7E3DC] hover:bg-[#F7F6F2]'
+                ? 'bg-munshi-accent-soft text-munshi-accent-strong border-munshi-accent/40'
+                : 'bg-munshi-surface text-munshi-muted border-munshi-border hover:bg-munshi-surface-subtle hover:text-munshi-foreground'
             }`}
           >
             <GitCompare className="h-3 w-3" />
@@ -238,35 +238,43 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           <button
             type="button"
             onClick={() => setToneDropdownOpen(!toneDropdownOpen)}
-            className="flex items-center gap-1.5 rounded-lg border border-[#E7E3DC] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#25231F] hover:bg-[#F7F6F2] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
           >
-            <PenTool className="h-3 w-3 text-[#B66B45]" />
+            <PenTool className="h-3 w-3 text-munshi-accent" />
             <span className="capitalize">
               {prefs.tone && 'id' in prefs.tone ? prefs.tone.id : 'Formal'}
             </span>
-            <ChevronDown className="h-3 w-3 text-[#77736D]" />
+            <ChevronDown className="h-3 w-3 text-munshi-muted" />
           </button>
 
           {toneDropdownOpen && (
-            <div className="absolute left-0 sm:right-0 sm:left-auto mt-1 w-44 rounded-xl border border-[#E7E3DC] bg-[#FFFFFF] p-1.5 shadow-flyout z-50">
-              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#77736D]">
-                Writing Tone
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setToneDropdownOpen(false)}
+              />
+              <div className="absolute left-0 sm:right-0 sm:left-auto mt-1.5 w-48 rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100 max-h-60 overflow-y-auto scrollbar-thin">
+                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
+                  {t('settings.tone', prefs.uiLang) || 'Writing Tone'}
+                </div>
+                <div className="space-y-0.5">
+                  {availableTones.map((tDef) => (
+                    <button
+                      key={tDef.id}
+                      type="button"
+                      onClick={() => handleSelectTone(tDef.id)}
+                      className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium capitalize flex items-center justify-between transition-colors cursor-pointer ${
+                        prefs.tone && 'id' in prefs.tone && prefs.tone.id === tDef.id
+                          ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
+                          : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
+                      }`}
+                    >
+                      <span>{t(`tone.${tDef.id}`, prefs.uiLang) || tDef.id}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              {availableTones.map((tDef) => (
-                <button
-                  key={tDef.id}
-                  type="button"
-                  onClick={() => handleSelectTone(tDef.id)}
-                  className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-medium capitalize flex items-center justify-between ${
-                    prefs.tone && 'id' in prefs.tone && prefs.tone.id === tDef.id
-                      ? 'bg-[#F3E8E0] text-[#8B4F35]'
-                      : 'text-[#25231F] hover:bg-[#F7F6F2]'
-                  }`}
-                >
-                  <span>{tDef.id}</span>
-                </button>
-              ))}
-            </div>
+            </>
           )}
         </div>
 
@@ -275,37 +283,45 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           <button
             type="button"
             onClick={() => setLangDropdownOpen(!langDropdownOpen)}
-            className="flex items-center gap-1.5 rounded-lg border border-[#E7E3DC] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#25231F] hover:bg-[#F7F6F2] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
           >
-            <Languages className="h-3 w-3 text-[#77736D]" />
+            <Languages className="h-3 w-3 text-munshi-muted" />
             <span className="uppercase font-mono text-[11px]">{draft.lang}</span>
-            <ChevronDown className="h-3 w-3 text-[#77736D]" />
+            <ChevronDown className="h-3 w-3 text-munshi-muted" />
           </button>
 
           {langDropdownOpen && (
-            <div className="absolute right-0 mt-1 w-52 max-h-64 overflow-y-auto rounded-xl border border-[#E7E3DC] bg-[#FFFFFF] p-1.5 shadow-flyout z-50">
-              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#77736D]">
-                Translate Document
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setLangDropdownOpen(false)}
+              />
+              <div className="absolute right-0 mt-1.5 w-56 max-h-64 overflow-y-auto scrollbar-thin rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
+                  {t('settings.doc_language', prefs.uiLang) || 'Translate Document'}
+                </div>
+                <div className="space-y-0.5">
+                  {getDocumentLanguages().map((lang) => (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      onClick={() => {
+                        setLangDropdownOpen(false);
+                        setShowLangChangeDialog({ targetLang: lang.code as any });
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                        draft.lang === lang.code
+                          ? 'bg-munshi-accent-soft font-semibold text-munshi-accent-strong'
+                          : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
+                      }`}
+                    >
+                      <span>{lang.nativeLabel || lang.label}</span>
+                      <span className="text-[10px] text-munshi-muted">{lang.label.split(' ')[0]}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              {getDocumentLanguages().map((lang) => (
-                <button
-                  key={lang.code}
-                  type="button"
-                  onClick={() => {
-                    setLangDropdownOpen(false);
-                    setShowLangChangeDialog({ targetLang: lang.code as any });
-                  }}
-                  className={`w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between ${
-                    draft.lang === lang.code
-                      ? 'bg-[#F3E8E0] font-medium text-[#8B4F35]'
-                      : 'text-[#25231F] hover:bg-[#F7F6F2]'
-                  }`}
-                >
-                  <span>{lang.label}</span>
-                  <span className="text-[10px] text-[#77736D]">{lang.script}</span>
-                </button>
-              ))}
-            </div>
+            </>
           )}
         </div>
 
@@ -315,10 +331,10 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           onClick={handleToggleReadAloud}
           className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
             isPlayingTTS
-              ? 'border-[#B66B45] bg-[#F3E8E0] text-[#8B4F35] animate-pulse'
-              : 'border-[#E7E3DC] bg-[#FFFFFF] text-[#25231F] hover:bg-[#F7F6F2]'
+              ? 'border-munshi-accent bg-munshi-accent-soft text-munshi-accent-strong animate-pulse'
+              : 'border-munshi-border bg-munshi-surface text-munshi-foreground hover:bg-munshi-surface-subtle'
           }`}
-          title="Read document aloud (Bulbul TTS)"
+          title="Read document aloud"
         >
           {isPlayingTTS ? (
             <>
@@ -327,7 +343,7 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
             </>
           ) : (
             <>
-              <Volume2 className="h-3.5 w-3.5 text-[#77736D]" />
+              <Volume2 className="h-3.5 w-3.5 text-munshi-muted" />
               <span className="hidden sm:inline">Listen</span>
             </>
           )}
@@ -341,9 +357,9 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           onClick={handleCopyText}
         >
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-[#397A59]" />
+            <Check className="h-3.5 w-3.5 text-munshi-success" />
           ) : (
-            <Copy className="h-3.5 w-3.5 text-[#77736D]" />
+            <Copy className="h-3.5 w-3.5 text-munshi-muted" />
           )}
         </IconButton>
 
@@ -354,7 +370,7 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           variant="secondary"
           onClick={handleExportPdf}
         >
-          <Printer className="h-3.5 w-3.5 text-[#77736D]" />
+          <Printer className="h-3.5 w-3.5 text-munshi-muted" />
         </IconButton>
 
         {/* Send / Mail Handoff */}

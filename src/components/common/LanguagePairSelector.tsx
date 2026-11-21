@@ -2,8 +2,10 @@
 
 import React from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { languages, getLanguageByCode } from '@/config/languages';
-import { ArrowRight, ArrowLeftRight, Mic, FileText } from 'lucide-react';
+import { languages } from '@/config/languages';
+import { t } from '@/lib/i18n';
+import { ArrowLeftRight, Mic, FileText } from 'lucide-react';
+import { SelectDropdown, SelectDropdownOption } from '@/components/ui/SelectDropdown';
 import type { Lang } from '@/contracts';
 
 interface LanguagePairSelectorProps {
@@ -45,117 +47,114 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
     handleOutputLangChange(prevInput);
   };
 
+  const inputLangOptions: SelectDropdownOption[] = [
+    {
+      value: 'auto',
+      label: t('setup.auto_detect', prefs.uiLang),
+      secondaryLabel: 'Multilingual',
+    },
+    ...languages.map((l) => ({
+      value: l.code,
+      label: l.nativeLabel,
+      secondaryLabel: l.label.split(' ')[0],
+    })),
+  ];
+
+  const outputLangOptions: SelectDropdownOption[] = languages.map((l) => ({
+    value: l.code,
+    label: l.nativeLabel,
+    secondaryLabel: l.label.split(' ')[0],
+  }));
+
   if (compact) {
     return (
       <div
         className={`inline-flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs shadow-xs ${className}`}
       >
-        <div className="flex items-center gap-1 text-munshi-muted">
-          <Mic className="h-3 w-3 text-munshi-accent" />
-          <select
-            value={prefs.dictationLang}
-            onChange={(e) => handleInputLangChange(e.target.value)}
-            className="bg-transparent font-medium text-munshi-foreground focus:outline-none cursor-pointer pr-1 text-xs"
-            title="I speak or write in"
-          >
-            <option value="auto">Auto-detect (स्वतः पहचान)</option>
-            {languages.map((l) => (
-              <option key={`in-${l.code}`} value={l.code}>
-                {l.nativeLabel} ({l.label.split(' ')[0]})
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectDropdown
+          value={prefs.dictationLang}
+          options={inputLangOptions}
+          onChange={handleInputLangChange}
+          icon={<Mic className="h-3 w-3 text-munshi-accent shrink-0" />}
+          title={t('setup.dictation_lang', prefs.uiLang)}
+          headerTitle={t('setup.dictation_lang', prefs.uiLang)}
+          buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
+          menuClassName="w-56"
+          menuPlacement="bottom"
+        />
 
         <button
           type="button"
           onClick={handleSwap}
           title="Swap languages"
+          aria-label="Swap languages"
           className="p-1 rounded text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
         >
           <ArrowLeftRight className="h-3 w-3" />
         </button>
 
-        <div className="flex items-center gap-1 text-munshi-muted">
-          <FileText className="h-3 w-3 text-munshi-accent" />
-          <select
-            value={outputLangCode}
-            onChange={(e) => handleOutputLangChange(e.target.value)}
-            className="bg-transparent font-medium text-munshi-foreground focus:outline-none cursor-pointer pr-1 text-xs"
-            title="Document written in"
-          >
-            {languages.map((l) => (
-              <option key={`out-${l.code}`} value={l.code}>
-                {l.nativeLabel} ({l.label.split(' ')[0]})
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectDropdown
+          value={outputLangCode}
+          options={outputLangOptions}
+          onChange={handleOutputLangChange}
+          icon={<FileText className="h-3 w-3 text-munshi-accent shrink-0" />}
+          title={t('setup.document_lang', prefs.uiLang)}
+          headerTitle={t('setup.document_lang', prefs.uiLang)}
+          buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
+          menuClassName="w-56"
+          menuPlacement="bottom"
+          menuAlign="right"
+        />
       </div>
     );
   }
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-2xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm shadow-xs ${className}`}
+      className={`relative z-30 flex flex-col sm:flex-row items-center justify-between gap-2.5 p-2 sm:p-2.5 rounded-2xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm shadow-xs ${className}`}
     >
-      {/* Input Language Block */}
-      <div className="flex items-center gap-2.5 w-full sm:w-auto">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-munshi-accent-soft text-munshi-accent-strong">
-          <Mic className="h-4 w-4" />
-        </div>
-        <div className="text-left flex-1 sm:flex-initial">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-munshi-muted">
-            I speak or write in (मेरी भाषा)
-          </label>
-          <select
-            value={prefs.dictationLang}
-            onChange={(e) => handleInputLangChange(e.target.value)}
-            className="w-full sm:w-auto bg-transparent text-sm font-semibold text-munshi-foreground focus:outline-none cursor-pointer pr-2"
-          >
-            <option value="auto">Auto-detect (स्वतः पहचान)</option>
-            {languages.map((l) => (
-              <option key={`in-${l.code}`} value={l.code}>
-                {l.nativeLabel} — {l.label}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Input Language Selector */}
+      <div className="flex-1 w-full">
+        <SelectDropdown
+          value={prefs.dictationLang}
+          options={inputLangOptions}
+          onChange={handleInputLangChange}
+          icon={<Mic className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
+          title={t('setup.dictation_lang', prefs.uiLang)}
+          headerTitle={t('setup.dictation_lang', prefs.uiLang)}
+          buttonClassName="flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-all cursor-pointer shadow-2xs"
+          menuClassName="w-full sm:w-64"
+          menuPlacement="bottom"
+        />
       </div>
 
       {/* Arrow / Swap button */}
-      <div className="flex items-center justify-center">
+      <div className="flex items-center justify-center shrink-0">
         <button
           type="button"
           onClick={handleSwap}
-          title="Swap input and output languages"
-          className="flex h-8 w-8 items-center justify-center rounded-xl border border-munshi-border bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-accent hover:border-munshi-accent/40 transition-colors cursor-pointer active:scale-95"
+          title="Swap languages"
+          aria-label="Swap languages"
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-munshi-border bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-accent hover:border-munshi-accent/40 transition-colors cursor-pointer active:scale-95"
         >
-          <ArrowLeftRight className="h-3.5 w-3.5" />
+          <ArrowLeftRight className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Output Language Block */}
-      <div className="flex items-center gap-2.5 w-full sm:w-auto">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-munshi-accent-soft text-munshi-accent-strong">
-          <FileText className="h-4 w-4" />
-        </div>
-        <div className="text-left flex-1 sm:flex-initial">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-munshi-muted">
-            Document written in (दस्तावेज़ की भाषा)
-          </label>
-          <select
-            value={outputLangCode}
-            onChange={(e) => handleOutputLangChange(e.target.value)}
-            className="w-full sm:w-auto bg-transparent text-sm font-semibold text-munshi-foreground focus:outline-none cursor-pointer pr-2"
-          >
-            {languages.map((l) => (
-              <option key={`out-${l.code}`} value={l.code}>
-                {l.nativeLabel} — {l.label}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Output Language Selector */}
+      <div className="flex-1 w-full">
+        <SelectDropdown
+          value={outputLangCode}
+          options={outputLangOptions}
+          onChange={handleOutputLangChange}
+          icon={<FileText className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
+          title={t('setup.document_lang', prefs.uiLang)}
+          headerTitle={t('setup.document_lang', prefs.uiLang)}
+          buttonClassName="flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-all cursor-pointer shadow-2xs"
+          menuClassName="w-full sm:w-64"
+          menuPlacement="bottom"
+          menuAlign="right"
+        />
       </div>
     </div>
   );

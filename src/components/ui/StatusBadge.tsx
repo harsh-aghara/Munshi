@@ -25,11 +25,11 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   }[size];
 
   const variantStyles = {
-    neutral: 'bg-[#F0EFEA] text-[#5E5D59] border border-[#E7E3DC]',
-    accent: 'bg-[#F3E8E0] text-[#8B4F35] border border-[#E0D0C5]',
-    success: 'bg-[#EDF5F0] text-[#397A59] border border-[#D2E7DA]',
-    danger: 'bg-[#FDF0EE] text-[#B84B43] border border-[#F6D0CC]',
-    warning: 'bg-[#FEF7EC] text-[#B46914] border border-[#FBE0B8]',
+    neutral: 'bg-munshi-surface-subtle text-munshi-muted border border-munshi-border',
+    accent: 'bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30',
+    success: 'bg-emerald-50 dark:bg-emerald-950/40 text-munshi-success border border-emerald-200 dark:border-emerald-800/40',
+    danger: 'bg-red-50 dark:bg-red-950/40 text-munshi-danger border border-red-200 dark:border-red-800/40',
+    warning: 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/40',
   }[variant];
 
   return (

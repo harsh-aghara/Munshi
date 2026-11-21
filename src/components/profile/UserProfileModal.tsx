@@ -4,10 +4,11 @@ import React, { useState, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { t } from '@/lib/i18n';
 import { User, Mail, Phone, MapPin, Briefcase, Building2, Check, Trash2 } from 'lucide-react';
 
 export const UserProfileModal: React.FC = () => {
-  const { showProfileModal, setShowProfileModal, userProfile, setUserProfile } = useMunshiStore();
+  const { showProfileModal, setShowProfileModal, userProfile, setUserProfile, prefs } = useMunshiStore();
 
   const [form, setForm] = useState(userProfile);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -51,14 +52,14 @@ export const UserProfileModal: React.FC = () => {
     <Dialog
       open={showProfileModal}
       onClose={() => setShowProfileModal(false)}
-      title="Sender Profile / पहचान विवरण"
-      description="Save your contact details for 1-click sender auto-fill. You can always choose whether to use your profile or write on behalf of someone else."
+      title={t('settings.profile_title', prefs.uiLang) || "Sender Profile"}
+      description={t('settings.profile_desc', prefs.uiLang) || "Save your contact details for 1-click sender auto-fill. You can always choose whether to use your profile or write on behalf of someone else."}
     >
       <form onSubmit={handleSave} className="space-y-4 pt-2">
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
             <User className="h-3.5 w-3.5 text-munshi-accent" />
-            <span>Full Name / पूरा नाम *</span>
+            <span>Full Name *</span>
           </label>
           <input
             type="text"
@@ -74,7 +75,7 @@ export const UserProfileModal: React.FC = () => {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
               <Mail className="h-3.5 w-3.5 text-munshi-accent" />
-              <span>Email / ईमेल</span>
+              <span>Email</span>
             </label>
             <input
               type="email"
@@ -88,7 +89,7 @@ export const UserProfileModal: React.FC = () => {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
               <Phone className="h-3.5 w-3.5 text-munshi-accent" />
-              <span>Phone / फोन</span>
+              <span>Phone</span>
             </label>
             <input
               type="tel"
@@ -103,7 +104,7 @@ export const UserProfileModal: React.FC = () => {
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 text-munshi-accent" />
-            <span>Postal Address / पता</span>
+            <span>Postal Address</span>
           </label>
           <textarea
             rows={2}
@@ -118,7 +119,7 @@ export const UserProfileModal: React.FC = () => {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
               <Briefcase className="h-3.5 w-3.5 text-munshi-accent" />
-              <span>Designation / पद (Optional)</span>
+              <span>Designation (Optional)</span>
             </label>
             <input
               type="text"
@@ -132,7 +133,7 @@ export const UserProfileModal: React.FC = () => {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
               <Building2 className="h-3.5 w-3.5 text-munshi-accent" />
-              <span>Organization / संस्था (Optional)</span>
+              <span>Organization (Optional)</span>
             </label>
             <input
               type="text"
@@ -165,7 +166,7 @@ export const UserProfileModal: React.FC = () => {
               size="sm"
               onClick={() => setShowProfileModal(false)}
             >
-              Cancel
+              {t('app.cancel', prefs.uiLang)}
             </Button>
             <Button
               type="submit"
@@ -179,7 +180,7 @@ export const UserProfileModal: React.FC = () => {
                   <span>Saved!</span>
                 </>
               ) : (
-                <span>Save Profile</span>
+                <span>{t('app.save', prefs.uiLang)}</span>
               )}
             </Button>
           </div>

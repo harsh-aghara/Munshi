@@ -51,7 +51,7 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({
       </div>
 
       {/* Email Body Area */}
-      <div className="p-6 space-y-4 text-sm leading-relaxed text-slate-900">
+      <div className="p-4 sm:p-5 space-y-3 text-xs sm:text-sm leading-relaxed text-slate-900">
         {salutation && (
           <div className="font-semibold">
             <EditableBlock

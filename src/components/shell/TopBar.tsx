@@ -11,11 +11,7 @@ import { MunshiApiClient } from '@/lib/api-client';
 import { LanguagePairSelector } from '@/components/common/LanguagePairSelector';
 import { SaveStatus } from '@/components/document/SaveStatus';
 import {
-  RotateCcw,
-  Sparkles,
   Globe,
-  PenTool,
-  Plus,
   ArrowLeft,
   Undo2,
   Redo2,
@@ -27,14 +23,13 @@ import {
   Send,
   Sun,
   Moon,
-  Keyboard,
-  User,
   Split,
-  Layers,
   ChevronDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { SelectDropdown } from '@/components/ui/SelectDropdown';
+import { HeaderControls } from '@/components/common/HeaderControls';
 
 export const TopBar: React.FC = () => {
   const {
@@ -50,10 +45,6 @@ export const TopBar: React.FC = () => {
     setPrefs,
     theme,
     setTheme,
-    userProfile,
-    setShowProfileModal,
-    setShowShortcutsModal,
-    setShowNewCaseModal,
     setShowSendModal,
     isPlayingTTS,
     setIsPlayingTTS,
@@ -62,7 +53,6 @@ export const TopBar: React.FC = () => {
   } = useMunshiStore();
 
   const [copied, setCopied] = useState(false);
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
 
   const activeDocTypeId = draft?.docType || caseState?.docType || prefs.lastDocType || 'grievance';
   const docTypeDef = getDocTypeById(activeDocTypeId);
@@ -126,23 +116,18 @@ export const TopBar: React.FC = () => {
     setTheme(nextTheme);
   };
 
-  const handleSelectUiLang = (code: string) => {
-    setPrefs({ uiLang: code });
-    setLangMenuOpen(false);
-  };
-
   const getTitle = () => {
     switch (activeView) {
       case 'home':
-        return 'Munshi Studio';
+        return t('app.title', prefs.uiLang);
       case 'editor':
-        return docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : 'Document Editor';
+        return docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : t('document.title', prefs.uiLang);
       case 'documents':
-        return 'Documents Library';
+        return t('nav.documents', prefs.uiLang);
       case 'templates':
-        return 'Writing Templates';
+        return t('nav.templates', prefs.uiLang);
       case 'settings':
-        return 'Preferences & Settings';
+        return t('settings.title', prefs.uiLang);
       default:
         return 'Munshi';
     }
@@ -196,7 +181,7 @@ export const TopBar: React.FC = () => {
             {/* Undo / Redo */}
             <div className="hidden sm:flex items-center border-r border-munshi-border pr-1 mr-0.5">
               <IconButton
-                label="Undo (Ctrl+Z)"
+                label={t('document.undo', prefs.uiLang)}
                 size="sm"
                 variant="ghost"
                 disabled={draftHistoryIndex <= 0}
@@ -206,7 +191,7 @@ export const TopBar: React.FC = () => {
                 <Undo2 className="h-4 w-4" />
               </IconButton>
               <IconButton
-                label="Redo (Ctrl+Shift+Z)"
+                label={t('document.redo', prefs.uiLang)}
                 size="sm"
                 variant="ghost"
                 disabled={draftHistoryIndex >= draftHistory.length - 1}
@@ -234,11 +219,11 @@ export const TopBar: React.FC = () => {
               <span className="hidden md:inline">Split</span>
             </button>
 
-            {/* Bulbul Listen */}
+            {/* Read Aloud TTS */}
             <button
               type="button"
               onClick={handleToggleReadAloud}
-              title={isPlayingTTS ? 'Stop Bulbul TTS' : 'Listen with Sarvam Bulbul TTS'}
+              title={isPlayingTTS ? t('document.stop_reading', prefs.uiLang) : t('document.read_aloud', prefs.uiLang)}
               className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-all cursor-pointer ${
                 isPlayingTTS
                   ? 'bg-munshi-accent text-white border-munshi-accent animate-pulse font-semibold'
@@ -250,12 +235,14 @@ export const TopBar: React.FC = () => {
               ) : (
                 <Volume2 className="h-3.5 w-3.5 text-munshi-accent" />
               )}
-              <span className="hidden sm:inline">{isPlayingTTS ? 'Stop' : 'Listen'}</span>
+              <span className="hidden sm:inline">
+                {isPlayingTTS ? t('document.stop_reading', prefs.uiLang) : t('document.read_aloud', prefs.uiLang)}
+              </span>
             </button>
 
             {/* Copy */}
             <IconButton
-              label={copied ? 'Copied to clipboard' : 'Copy document text'}
+              label={copied ? t('document.copied', prefs.uiLang) : t('document.copy', prefs.uiLang)}
               size="sm"
               variant="outline"
               onClick={handleCopyText}
@@ -270,7 +257,7 @@ export const TopBar: React.FC = () => {
 
             {/* Print / PDF */}
             <IconButton
-              label="Print or Download PDF (Ctrl+P)"
+              label={t('document.export_pdf', prefs.uiLang)}
               size="sm"
               variant="outline"
               onClick={handleExportPdf}
@@ -287,7 +274,7 @@ export const TopBar: React.FC = () => {
               onClick={() => setShowSendModal(true)}
               className="px-3"
             >
-              <span>Send</span>
+              <span>{t('document.send', prefs.uiLang)}</span>
             </Button>
 
             {/* Theme Toggle */}
@@ -303,7 +290,7 @@ export const TopBar: React.FC = () => {
           </div>
         </div>
       ) : (
-        /* ======================= VIEW: HOME / GENERAL ======================= */
+        /* ======================= VIEW: GENERAL (Documents, Templates, Settings) ======================= */
         <div className="flex items-center justify-between w-full">
           {/* Left: Brand / Title */}
           <div className="flex items-center gap-3">
@@ -321,102 +308,9 @@ export const TopBar: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Actions, Language Switcher, Theme, Profile */}
+          {/* Right: Actions, Interface Language, Theme */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* UI Language Switcher Dropdown (All Indian Languages) */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setLangMenuOpen(!langMenuOpen)}
-                title="Switch interface language"
-                className="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
-              >
-                <Globe className="h-3.5 w-3.5 text-munshi-accent" />
-                <span>{currentLang?.nativeLabel || 'English'}</span>
-                <ChevronDown className="h-3 w-3 opacity-60" />
-              </button>
-
-              {langMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setLangMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-1.5 w-48 rounded-2xl border border-munshi-border bg-munshi-surface py-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100 max-h-72 overflow-y-auto">
-                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border">
-                      Interface Language
-                    </div>
-                    {languages.map((l) => (
-                      <button
-                        key={l.code}
-                        type="button"
-                        onClick={() => handleSelectUiLang(l.code)}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-colors cursor-pointer ${
-                          prefs.uiLang === l.code
-                            ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
-                            : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
-                        }`}
-                      >
-                        <span>{l.nativeLabel}</span>
-                        <span className="text-[11px] text-munshi-muted font-normal">
-                          {l.label.split(' ')[0]}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Dark / Light Theme Toggle */}
-            <IconButton
-              label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode (Ctrl+Shift+D)`}
-              size="sm"
-              variant="ghost"
-              onClick={toggleTheme}
-              className="text-munshi-muted hover:text-munshi-foreground"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </IconButton>
-
-            {/* Keyboard Shortcuts (?) */}
-            <IconButton
-              label="Keyboard shortcuts (?)"
-              size="sm"
-              variant="ghost"
-              onClick={() => setShowShortcutsModal(true)}
-              className="text-munshi-muted hover:text-munshi-foreground hidden sm:inline-flex"
-            >
-              <Keyboard className="h-4 w-4" />
-            </IconButton>
-
-            {/* Sender Profile Button */}
-            <button
-              type="button"
-              onClick={() => setShowProfileModal(true)}
-              title={userProfile.fullName ? `Sender: ${userProfile.fullName}` : 'Set sender details'}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-xl border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle transition-colors cursor-pointer text-xs"
-            >
-              <div className="h-5 w-5 rounded-md bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center font-bold text-[10px]">
-                {userProfile.fullName ? userProfile.fullName.charAt(0).toUpperCase() : <User className="h-3 w-3" />}
-              </div>
-              <span className="hidden sm:inline font-medium text-munshi-foreground max-w-24 truncate">
-                {userProfile.fullName ? userProfile.fullName.split(' ')[0] : 'Profile'}
-              </span>
-            </button>
-
-            {/* New Case Button if caseState or draft exists */}
-            {(caseState || draft) && (
-              <Button
-                size="xs"
-                variant="secondary"
-                icon={<RotateCcw className="h-3 w-3 text-munshi-muted" />}
-                onClick={() => setShowNewCaseModal(true)}
-                title="Start a new blank draft"
-              >
-                <span className="hidden sm:inline">New Case</span>
-              </Button>
-            )}
+            <HeaderControls />
           </div>
         </div>
       )}

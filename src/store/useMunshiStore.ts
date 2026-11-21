@@ -98,6 +98,7 @@ export interface MunshiStoreState {
   setShowProfileModal: (show: boolean) => void;
   updateDraftBlock: (blockId: string, newText: string) => void;
   commitDraftBlockEdit: (blockId: string, newText: string) => void;
+  verifyDraftBlock: (blockId: string) => void;
   resetNewCase: () => void;
   rehydrate: () => void;
 }
@@ -460,6 +461,38 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
       };
 
       state.setDraft(nextVersionDraft, true);
+    },
+
+    verifyDraftBlock: (blockId: string) => {
+      set((state) => {
+        if (!state.draft) return state;
+
+        const updatedBlocks = state.draft.blocks.map((b) =>
+          b.id === blockId ? { ...b, grounding: 'verified' as const } : b
+        );
+
+        const updatedDraft: Draft = {
+          ...state.draft,
+          blocks: updatedBlocks,
+        };
+
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem(
+              SESSION_STORAGE_KEY,
+              JSON.stringify({
+                caseState: state.caseState,
+                draft: updatedDraft,
+                contacts: state.contacts,
+              })
+            );
+          } catch (e) {
+            console.error(e);
+          }
+        }
+
+        return { draft: updatedDraft };
+      });
     },
 
     setFocusedEvidenceId: (id: string | null) => set({ focusedEvidenceId: id }),

@@ -17,7 +17,7 @@ export const VerseLayout: React.FC<VerseLayoutProps> = ({
   const stanzas = blocks.filter((b) => b.role !== 'title');
 
   return (
-    <div className="layout-verse mx-auto max-w-xl py-6 text-center space-y-8 font-serif">
+    <div className="layout-verse mx-auto max-w-xl py-3 text-center space-y-4 sm:space-y-6 font-serif">
       {title && (
         <div className="space-y-2">
           <EditableBlock

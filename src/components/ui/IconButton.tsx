@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'subtle' | 'destructive';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'subtle' | 'destructive' | 'outline';
   size?: 'xs' | 'sm' | 'md' | 'lg';
   label: string;
 }
@@ -22,7 +22,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     ref
   ) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-medium transition-all duration-150 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B4F35]/40 disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer';
+      'inline-flex items-center justify-center font-medium transition-all duration-150 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-munshi-accent/40 disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer';
 
     const sizeStyles = {
       xs: 'w-6 h-6 rounded-md text-xs',
@@ -33,15 +33,17 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
 
     const variantStyles = {
       primary:
-        'bg-[#25231F] text-[#FFFFFF] hover:bg-[#3D3A34] shadow-xs active:bg-[#141413]',
+        'bg-munshi-foreground text-munshi-surface hover:opacity-90 shadow-xs active:scale-95',
       secondary:
-        'bg-[#FFFFFF] text-[#25231F] border border-[#E7E3DC] hover:bg-[#F7F6F2] hover:border-[#D5D0C7] shadow-xs',
+        'bg-munshi-surface text-munshi-foreground border border-munshi-border hover:bg-munshi-surface-subtle hover:border-munshi-border-subtle shadow-xs',
+      outline:
+        'bg-munshi-surface text-munshi-foreground border border-munshi-border hover:bg-munshi-surface-subtle hover:border-munshi-border-subtle shadow-xs',
       subtle:
-        'bg-[#F3E8E0] text-[#8B4F35] hover:bg-[#EBDDD4]',
+        'bg-munshi-accent-soft text-munshi-accent-strong hover:bg-munshi-accent-soft/80',
       ghost:
-        'bg-transparent text-[#77736D] hover:bg-[#F0EFEA] hover:text-[#25231F]',
+        'bg-transparent text-munshi-muted hover:bg-munshi-surface-subtle hover:text-munshi-foreground',
       destructive:
-        'bg-[#B84B43] text-[#FFFFFF] hover:bg-[#9E3E37] shadow-xs',
+        'bg-munshi-danger text-white hover:opacity-90 shadow-xs',
     }[variant];
 
     return (
