@@ -4,6 +4,7 @@ import React from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { t } from '@/lib/i18n';
 import { RotateCcw, AlertTriangle, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 
 export const NewCaseModal: React.FC = () => {
   const { showNewCaseModal, setShowNewCaseModal, resetNewCase, prefs } = useMunshiStore();
@@ -15,36 +16,36 @@ export const NewCaseModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop">
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-munshi-200 animate-in fade-in zoom-in-95">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#25231F]/40 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150">
+      <div className="w-full max-w-sm rounded-2xl bg-[#FFFFFF] p-6 shadow-modal border border-[#E7E3DC] animate-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3 mb-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF0EE] text-[#B84B43]">
             <AlertTriangle className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">
+          <h3 className="text-base font-semibold text-[#25231F]">
             {t('app.new_case', prefs.uiLang)}
           </h3>
         </div>
 
-        <p className="text-xs text-slate-600 leading-relaxed">
+        <p className="text-xs text-[#77736D] leading-relaxed">
           {t('app.new_case_confirm', prefs.uiLang)}
         </p>
 
-        <div className="mt-6 flex items-center justify-end gap-2">
-          <button
-            type="button"
+        <div className="mt-6 flex items-center justify-end gap-2.5">
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setShowNewCaseModal(false)}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
           >
             {t('app.cancel', prefs.uiLang)}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
             onClick={handleConfirm}
-            className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-soft hover:bg-red-700 active:scale-95 transition-all"
           >
             {t('app.confirm', prefs.uiLang)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -151,7 +151,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
         </div>
 
         {/* Provenance & Grounding Chips */}
-        {groundingPolicy !== 'creative' && (
+        {groundingPolicy !== 'creative' && block.evidenceIds && block.evidenceIds.length > 0 && (
           <div
             className={`mt-1 flex flex-wrap items-center gap-1.5 transition-opacity ${
               isFocused ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'

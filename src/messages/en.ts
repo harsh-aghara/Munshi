@@ -27,6 +27,12 @@ const enMessages: Record<string, string> = {
   "setup.munshi_chose_this": "Munshi chose this",
   "setup.regenerate": "Regenerate",
 
+  "category.complaints": "Complaints & Grievances",
+  "category.official": "Official Requests",
+  "category.emails": "Emails & Letters",
+  "category.academic": "Academic & Professional",
+  "category.creative": "Creative Writing",
+  "category.custom": "Custom",
   "category.complaints.label": "Complaints & Grievances",
   "category.complaints.desc": "Official complaints, consumer issues, and billing disputes",
   "category.official_requests.label": "Official Requests",
@@ -39,6 +45,11 @@ const enMessages: Record<string, string> = {
   "category.creative.desc": "Poems, short stories, speeches, and greetings",
   "category.custom.label": "Custom",
   "category.custom.desc": "Any other writing format you describe",
+
+  "doctype.rti.label": "RTI application",
+  "doctype.rti.desc": "Right to Information application to a public authority",
+  "doctype.certificate_request.label": "Certificate or NOC request",
+  "doctype.certificate_request.desc": "Request for official certificates, NOC, or sanctions",
 
   "doctype.grievance.label": "Grievance or complaint",
   "doctype.grievance.desc": "Official complaint to a public utility or municipal body",

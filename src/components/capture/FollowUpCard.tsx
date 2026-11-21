@@ -148,14 +148,14 @@ export const FollowUpCard: React.FC = () => {
   };
 
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-soft space-y-3">
+    <div className="rounded-2xl border border-munshi-border bg-munshi-surface p-4 shadow-paper space-y-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
-          <HelpCircle className="h-4 w-4 text-amber-600" />
-          Follow-up questions ({activeQuestions.length})
+        <h4 className="text-xs font-semibold text-munshi-foreground flex items-center gap-1.5">
+          <HelpCircle className="h-4 w-4 text-munshi-accent" />
+          <span>Follow-up questions ({activeQuestions.length})</span>
         </h4>
-        <span className="text-[10px] text-amber-700 font-medium">
-          Round {caseState.round + 1} of 2
+        <span className="text-[10px] text-munshi-accent-strong bg-munshi-accent-soft px-2 py-0.5 rounded-full font-medium">
+          Round {caseState.round + 1} of 2 · Spoken in {caseState.inputLang || 'your language'}
         </span>
       </div>
 
@@ -167,29 +167,29 @@ export const FollowUpCard: React.FC = () => {
           return (
             <div
               key={mf.key}
-              className="rounded-xl border border-amber-200/80 bg-white p-3 space-y-2 text-xs shadow-sm"
+              className="rounded-xl border border-munshi-border bg-munshi-surface-subtle/50 p-3.5 space-y-2 text-xs shadow-xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-semibold text-slate-800">{mf.label}: </span>
-                  <span className="text-slate-700">{mf.question}</span>
+                  <span className="font-semibold text-munshi-foreground">{mf.label}: </span>
+                  <span className="text-munshi-foreground/90 font-medium">{mf.question}</span>
                 </div>
 
                 {/* Bulbul TTS button (click to play or click to stop) */}
                 <button
                   type="button"
                   onClick={() => handlePlayQuestion(mf)}
-                  className={`rounded-lg p-1.5 transition-colors shrink-0 ${
+                  className={`rounded-lg p-1.5 transition-colors shrink-0 cursor-pointer ${
                     isPlayingThis
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'text-munshi-700 hover:bg-munshi-50'
+                      ? 'bg-munshi-accent text-white animate-pulse'
+                      : 'text-munshi-accent hover:bg-munshi-accent-soft'
                   }`}
                   title={isPlayingThis ? 'Stop read aloud' : 'Listen to question (Bulbul TTS)'}
                 >
                   {isPlayingThis ? (
-                    <Square className="h-4 w-4 fill-current text-amber-800 animate-pulse" />
+                    <Square className="h-4 w-4 fill-current text-white" />
                   ) : (
-                    <Volume2 className="h-4 w-4 text-munshi-600" />
+                    <Volume2 className="h-4 w-4" />
                   )}
                 </button>
               </div>
@@ -202,8 +202,8 @@ export const FollowUpCard: React.FC = () => {
                   onChange={(e) =>
                     setActiveAnswers({ ...activeAnswers, [mf.key]: e.target.value })
                   }
-                  placeholder="Type your answer here..."
-                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-1.5 text-xs text-slate-900 focus:border-munshi-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-munshi-500"
+                  placeholder="Type your answer in your preferred language..."
+                  className="flex-1 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-1.5 text-xs text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent"
                 />
 
                 {/* Voice input button for this question */}
@@ -211,21 +211,21 @@ export const FollowUpCard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleStartVoiceAnswer(mf.key)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 hover:bg-munshi-100 hover:text-munshi-800 transition-colors"
-                    title="Speak answer"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-foreground hover:bg-munshi-accent-soft hover:text-munshi-accent-strong transition-colors cursor-pointer"
+                    title="Speak answer in your language"
                   >
                     <Mic className="h-4 w-4" />
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="flex items-center gap-1 rounded-md bg-red-50 border border-red-200 px-2 py-1 text-[11px] font-mono font-bold text-red-600 animate-pulse">
+                    <span className="flex items-center gap-1 rounded-md bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2 py-1 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
                       <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-ping" />
                       {formatTime(recordSeconds)}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleStopVoiceAnswer(mf.key)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white animate-pulse"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer"
                       title="Stop recording"
                     >
                       <Square className="h-3.5 w-3.5" />
@@ -243,7 +243,7 @@ export const FollowUpCard: React.FC = () => {
           type="button"
           onClick={handleSubmitAnswers}
           disabled={isSubmitting || Object.values(activeAnswers).every((v) => !v.trim())}
-          className="flex items-center gap-1.5 rounded-xl bg-munshi-600 px-4 py-2 text-xs font-semibold text-white shadow-soft hover:bg-munshi-700 active:scale-95 disabled:opacity-50 transition-all"
+          className="flex items-center gap-1.5 rounded-xl bg-munshi-foreground px-4 py-2 text-xs font-semibold text-munshi-surface shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-40 transition-all cursor-pointer"
         >
           {isSubmitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -14,6 +14,8 @@ import {
   Loader2,
   FileCheck,
 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 
 export const LanguageChangeDialog: React.FC = () => {
   const {
@@ -86,27 +88,28 @@ export const LanguageChangeDialog: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop">
-      <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-munshi-200 animate-in fade-in zoom-in-95">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-100 text-munshi-700">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#25231F]/40 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150 select-none">
+      <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] p-6 shadow-modal border border-[#E7E3DC] animate-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between pb-3 border-b border-[#E7E3DC]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3E8E0] text-[#8B4F35]">
               <Languages className="h-5 w-5" />
             </span>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-semibold text-[#25231F]">
               {t('lang_change.title', prefs.uiLang)}
             </h3>
           </div>
-          <button
-            type="button"
+          <IconButton
+            label="Close"
+            size="sm"
+            variant="ghost"
             onClick={() => setShowLangChangeDialog(null)}
-            className="rounded-lg p-1 text-slate-400 hover:text-slate-700"
           >
-            <X className="h-5 w-5" />
-          </button>
+            <X className="h-4 w-4" />
+          </IconButton>
         </div>
 
-        <p className="mt-3 text-xs text-slate-600">
+        <p className="mt-3 text-xs text-[#77736D] leading-relaxed">
           {t('lang_change.prompt', prefs.uiLang, { lang: targetLangLabel })}
         </p>
 
@@ -115,16 +118,16 @@ export const LanguageChangeDialog: React.FC = () => {
           <button
             type="button"
             onClick={handleTranslate}
-            className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-soft hover:border-munshi-500 hover:bg-munshi-50/50 active:scale-[0.99] transition-all"
+            className="flex w-full items-start gap-3 rounded-xl border border-[#E7E3DC] bg-[#FFFFFF] p-3.5 text-left shadow-2xs hover:border-[#8B4F35] hover:bg-[#F7F6F2] active:scale-[0.99] transition-all cursor-pointer"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 mt-0.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F0EFEA] text-[#25231F] mt-0.5">
               <Repeat className="h-4 w-4" />
             </span>
             <div>
-              <div className="text-xs font-bold text-slate-900">
+              <div className="text-xs font-semibold text-[#25231F]">
                 {t('lang_change.translate', prefs.uiLang)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-[#77736D] mt-0.5">
                 {t('lang_change.translate_desc', prefs.uiLang)}
               </div>
             </div>
@@ -134,39 +137,39 @@ export const LanguageChangeDialog: React.FC = () => {
           <button
             type="button"
             onClick={handleRewrite}
-            className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left shadow-soft active:scale-[0.99] transition-all ${
+            className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left shadow-2xs active:scale-[0.99] transition-all cursor-pointer ${
               isCreative
-                ? 'border-munshi-500 bg-munshi-50 ring-2 ring-munshi-500/20'
-                : 'border-slate-200 bg-white hover:border-munshi-500 hover:bg-munshi-50/50'
+                ? 'border-[#B66B45] bg-[#F3E8E0]/40 ring-1 ring-[#B66B45]'
+                : 'border-[#E7E3DC] bg-[#FFFFFF] hover:border-[#8B4F35] hover:bg-[#F7F6F2]'
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-munshi-100 text-munshi-700 mt-0.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F3E8E0] text-[#8B4F35] mt-0.5">
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#25231F]">
                 <span>{t('lang_change.rewrite', prefs.uiLang)}</span>
                 {isCreative && (
-                  <span className="rounded bg-munshi-200/80 px-1.5 py-0.2 text-[9px] font-semibold text-munshi-900">
+                  <span className="rounded bg-[#F3E8E0] px-1.5 py-0.5 text-[9px] font-semibold text-[#8B4F35]">
                     Recommended for creative
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-[#77736D] mt-0.5">
                 {t('lang_change.rewrite_desc', prefs.uiLang)}
               </div>
             </div>
           </button>
         </div>
 
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
+        <div className="mt-5 flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setShowLangChangeDialog(null)}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800"
           >
             {t('app.cancel', prefs.uiLang)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

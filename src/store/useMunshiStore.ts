@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { saveDocument } from '@/lib/documents-storage';
 import type {
   CaseState,
   Draft,
@@ -14,7 +15,19 @@ import type {
 const STORE_VERSION = 'v4.0.0';
 const SESSION_STORAGE_KEY = `munshi_session_${STORE_VERSION}`;
 const LOCAL_STORAGE_PREFS_KEY = `munshi_prefs_${STORE_VERSION}`;
+const LOCAL_STORAGE_PROFILE_KEY = `munshi_profile_${STORE_VERSION}`;
+const LOCAL_STORAGE_THEME_KEY = `munshi_theme_${STORE_VERSION}`;
+const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
+
+export interface UserProfile {
+  fullName: string;
+  email: string;
+  phone: string;
+  address: string;
+  designation?: string;
+  organization?: string;
+}
 
 export interface MunshiStoreState {
   // Session / Case
@@ -25,8 +38,11 @@ export interface MunshiStoreState {
   contacts: Contact[];
   focusedEvidenceId: string | null;
 
-  // Preferences (Local Storage)
+  // Preferences & User Profile (Persistent)
   prefs: Prefs;
+  userProfile: UserProfile;
+  theme: 'light' | 'dark' | 'system';
+  isSidebarExpanded: boolean;
 
   // Access Code (Session Storage)
   accessCode: string | null;
@@ -38,6 +54,8 @@ export interface MunshiStoreState {
   loadingMessage: string;
   error: ApiError | null;
   activePhoneTab: 'capture' | 'document';
+  activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'settings';
+  editorViewMode: 'single' | 'side-by-side';
   isPlayingTTS: boolean;
   currentTTSBlockId: string | null;
 
@@ -46,8 +64,16 @@ export interface MunshiStoreState {
   showNewCaseModal: boolean;
   showLangChangeDialog: { targetLang: Lang } | null;
   showCustomTypeModal: boolean;
+  showShortcutsModal: boolean;
+  showProfileModal: boolean;
 
   // Actions
+  setActiveView: (view: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'settings') => void;
+  setEditorViewMode: (mode: 'single' | 'side-by-side') => void;
+  toggleSidebar: () => void;
+  setSidebarExpanded: (expanded: boolean) => void;
+  setTheme: (theme: 'light' | 'dark' | 'system') => void;
+  setUserProfile: (profile: Partial<UserProfile>) => void;
   setAccessCode: (code: string) => void;
   setAccessDenied: (denied: boolean) => void;
   setPrefs: (partial: Partial<Prefs>) => void;
@@ -68,11 +94,22 @@ export interface MunshiStoreState {
   setShowNewCaseModal: (show: boolean) => void;
   setShowLangChangeDialog: (dialog: { targetLang: Lang } | null) => void;
   setShowCustomTypeModal: (show: boolean) => void;
+  setShowShortcutsModal: (show: boolean) => void;
+  setShowProfileModal: (show: boolean) => void;
   updateDraftBlock: (blockId: string, newText: string) => void;
   commitDraftBlockEdit: (blockId: string, newText: string) => void;
   resetNewCase: () => void;
   rehydrate: () => void;
 }
+
+const defaultProfile: UserProfile = {
+  fullName: '',
+  email: '',
+  phone: '',
+  address: '',
+  designation: '',
+  organization: '',
+};
 
 const defaultPrefs: Prefs = {
   uiLang: 'en-IN',
@@ -94,6 +131,39 @@ function loadInitialPrefs(): Prefs {
     console.error('Failed to load prefs from localStorage', e);
   }
   return defaultPrefs;
+}
+
+function loadInitialProfile(): UserProfile {
+  if (typeof window === 'undefined') return defaultProfile;
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_PROFILE_KEY);
+    if (raw) return { ...defaultProfile, ...JSON.parse(raw) };
+  } catch (e) {
+    console.error('Failed to load profile', e);
+  }
+  return defaultProfile;
+}
+
+function loadInitialTheme(): 'light' | 'dark' | 'system' {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const saved = localStorage.getItem(LOCAL_STORAGE_THEME_KEY);
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
+  } catch (e) {
+    console.error('Failed to load theme', e);
+  }
+  return 'light';
+}
+
+function loadInitialSidebar(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const saved = localStorage.getItem(LOCAL_STORAGE_SIDEBAR_KEY);
+    if (saved !== null) return saved === 'true';
+  } catch (e) {
+    console.error('Failed to load sidebar state', e);
+  }
+  return false;
 }
 
 // Helper to load session state safely
@@ -140,6 +210,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
     focusedEvidenceId: null,
 
     prefs: defaultPrefs,
+    userProfile: defaultProfile,
+    theme: 'light',
+    isSidebarExpanded: false,
     accessCode: null,
     isAccessDenied: false,
     isHydrated: false,
@@ -148,6 +221,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
     loadingMessage: '',
     error: null,
     activePhoneTab: 'capture',
+    activeView: 'home',
+    editorViewMode: 'single',
     isPlayingTTS: false,
     currentTTSBlockId: null,
 
@@ -155,6 +230,70 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
     showNewCaseModal: false,
     showLangChangeDialog: null,
     showCustomTypeModal: false,
+    showShortcutsModal: false,
+    showProfileModal: false,
+
+    setActiveView: (view) => set({ activeView: view }),
+    setEditorViewMode: (mode) => set({ editorViewMode: mode }),
+
+    toggleSidebar: () =>
+      set((state) => {
+        const next = !state.isSidebarExpanded;
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(LOCAL_STORAGE_SIDEBAR_KEY, String(next));
+          } catch (e) {
+            console.error(e);
+          }
+        }
+        return { isSidebarExpanded: next };
+      }),
+
+    setSidebarExpanded: (expanded) => {
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_SIDEBAR_KEY, String(expanded));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      set({ isSidebarExpanded: expanded });
+    },
+
+    setTheme: (theme) => {
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_THEME_KEY, theme);
+          const isDark =
+            theme === 'dark' ||
+            (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      set({ theme });
+    },
+
+    setUserProfile: (profile) =>
+      set((state) => {
+        const updated = { ...state.userProfile, ...profile };
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(updated));
+          } catch (e) {
+            console.error(e);
+          }
+        }
+        return { userProfile: updated };
+      }),
+
+    setShowShortcutsModal: (show) => set({ showShortcutsModal: show }),
+    setShowProfileModal: (show) => set({ showProfileModal: show }),
 
     setAccessCode: (code: string) => {
       if (typeof window !== 'undefined') {
@@ -212,6 +351,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
           index = history.length - 1;
         }
 
+        if (newDraft && typeof window !== 'undefined') {
+          saveDocument(newDraft, state.caseState);
+        }
+
         if (typeof window !== 'undefined') {
           try {
             sessionStorage.setItem(
@@ -231,6 +374,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
           draft: newDraft,
           draftHistory: history,
           draftHistoryIndex: index,
+          ...(newDraft ? { activeView: 'editor' as const } : {}),
         };
       });
     },
@@ -422,6 +566,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         loadingMessage: '',
         error: null,
         activePhoneTab: 'capture',
+        activeView: 'home',
         isPlayingTTS: false,
         currentTTSBlockId: null,
         showSendModal: false,
@@ -433,10 +578,28 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
 
     rehydrate: () => {
       const prefs = loadInitialPrefs();
+      const profile = loadInitialProfile();
+      const theme = loadInitialTheme();
+      const isSidebarExpanded = loadInitialSidebar();
       const session = loadInitialSession();
       const accessCode = loadInitialAccessCode();
+
+      if (typeof window !== 'undefined') {
+        const isDark =
+          theme === 'dark' ||
+          (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      }
+
       set({
         prefs,
+        userProfile: profile,
+        theme,
+        isSidebarExpanded,
         caseState: session.caseState,
         draft: session.draft,
         draftHistory: session.draft ? [session.draft] : [],
@@ -444,6 +607,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         contacts: session.contacts,
         accessCode,
         isHydrated: true,
+        activeView: session.draft ? 'editor' : 'home',
       });
     },
   };

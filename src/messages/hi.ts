@@ -26,6 +26,12 @@ const hiMessages: Record<string, string> = {
   "setup.munshi_chose_this": "मुंशी ने चुना",
   "setup.regenerate": "फिर से बनाएं",
 
+  "category.complaints": "शिकायतें व निवारण",
+  "category.official": "आधिकारिक अनुरोध",
+  "category.emails": "ईमेल व पत्र",
+  "category.academic": "शैक्षणिक व व्यावसायिक",
+  "category.creative": "रचनात्मक लेखन",
+  "category.custom": "कस्टम (अपनी पसंद)",
   "category.complaints.label": "शिकायतें व निवारण",
   "category.complaints.desc": "आधिकारिक शिकायतें, उपभोक्ता मामले और बिल विवाद",
   "category.official_requests.label": "आधिकारिक अनुरोध",
@@ -38,6 +44,15 @@ const hiMessages: Record<string, string> = {
   "category.creative.desc": "कविताएं, कहानियां, भाषण और निमंत्रण",
   "category.custom.label": "कस्टम (अपनी पसंद)",
   "category.custom.desc": "कोई भी प्रारूप जिसका आप वर्णन करें",
+
+  "doctype.rti.label": "आरटीआई आवेदन",
+  "doctype.rti.desc": "सूचना का अधिकार कानून के तहत जानकारी मांगने का आवेदन",
+  "doctype.certificate_request.label": "प्रमाणपत्र या एनओसी अनुरोध",
+  "doctype.certificate_request.desc": "आधिकारिक प्रमाणपत्र, एनओसी या मंजूरी का अनुरोध",
+  "doctype.general_email.label": "सामान्य ईमेल",
+  "doctype.general_email.desc": "दैनिक संचार के लिए मानक ईमेल",
+  "doctype.general_letter.label": "सामान्य पत्र",
+  "doctype.general_letter.desc": "सामान्य पत्राचार के लिए औपचारिक पत्र",
 
   "doctype.grievance.label": "शिकायत या अर्जी",
   "doctype.grievance.desc": "सरकारी विभाग या नगरपालिका को औपचारिक शिकायत",

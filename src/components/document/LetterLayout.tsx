@@ -1,8 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { DraftBlock } from '@/contracts';
 import { EditableBlock } from './EditableBlock';
+import { useMunshiStore } from '@/store/useMunshiStore';
+import { UserCheck, UserX, ChevronDown } from 'lucide-react';
 
 interface LetterLayoutProps {
   blocks: DraftBlock[];
@@ -13,6 +15,10 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
   blocks,
   groundingPolicy,
 }) => {
+  const { userProfile, updateDraftBlock, commitDraftBlockEdit, setShowProfileModal } =
+    useMunshiStore();
+  const [senderMode, setSenderMode] = useState<'profile' | 'custom' | null>(null);
+
   const getBlock = (role: string) => blocks.find((b) => b.role === role);
   const getBlocks = (role: string) => blocks.filter((b) => b.role === role);
 
@@ -26,12 +32,72 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
   const enclosures = getBlock('enclosures');
   const disclaimer = getBlock('disclaimer');
 
+  const handleUseMyProfile = () => {
+    if (!sender) return;
+    if (!userProfile.fullName) {
+      setShowProfileModal(true);
+      return;
+    }
+
+    const formattedProfile = [
+      userProfile.fullName,
+      userProfile.designation,
+      userProfile.organization,
+      userProfile.address,
+      userProfile.phone ? `Phone: ${userProfile.phone}` : null,
+      userProfile.email ? `Email: ${userProfile.email}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    setSenderMode('profile');
+    updateDraftBlock(sender.id, formattedProfile);
+    commitDraftBlockEdit(sender.id, formattedProfile);
+  };
+
+  const handleSwitchToCustom = () => {
+    setSenderMode('custom');
+  };
+
   return (
     <div className="layout-letter mx-auto max-w-3xl space-y-6 text-sm text-slate-900 leading-relaxed font-normal">
       {/* Sender and Date row */}
       <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-slate-100 pb-4">
         {sender && (
-          <div className="font-medium text-slate-700 max-w-xs flex-1">
+          <div className="font-medium text-slate-700 max-w-xs flex-1 space-y-1.5">
+            {/* Sender Selection Options */}
+            <div className="flex flex-wrap items-center gap-1.5 no-print text-[11px]">
+              <button
+                type="button"
+                onClick={handleUseMyProfile}
+                title="Fill sender details from your stored profile"
+                className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                  senderMode === 'profile'
+                    ? 'bg-munshi-accent text-white font-semibold'
+                    : 'bg-munshi-accent-soft text-munshi-accent-strong hover:bg-munshi-accent hover:text-white'
+                }`}
+              >
+                <UserCheck className="h-3 w-3" />
+                <span>
+                  {userProfile.fullName ? `Fill: ${userProfile.fullName.split(' ')[0]}` : 'Set Up Profile'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSwitchToCustom}
+                title="Write on behalf of someone else (e.g. client, friend, family)"
+                className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                  senderMode === 'custom'
+                    ? 'bg-slate-700 text-white font-semibold'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                }`}
+              >
+                <UserX className="h-3 w-3" />
+                <span>On behalf of someone else</span>
+              </button>
+            </div>
+
             <EditableBlock
               block={sender}
               groundingPolicy={groundingPolicy}

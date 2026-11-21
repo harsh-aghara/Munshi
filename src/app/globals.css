@@ -1,26 +1,91 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Noto+Sans+Gurmukhi:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Noto+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..800;1,9..40,300..800&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Noto+Sans+Gurmukhi:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Noto+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --color-munshi-50: #fbf9f5;
-  --color-munshi-100: #f5f0e6;
-  --color-munshi-200: #eadbc3;
-  --color-munshi-300: #dbc09a;
-  --color-munshi-400: #caa371;
-  --color-munshi-500: #bc874f;
-  --color-munshi-600: #a36d3f;
-  --color-munshi-700: #835334;
-  --color-munshi-800: #6d442f;
-  --color-munshi-900: #5c3b2b;
-  --color-munshi-950: #341e16;
+  /* Semantic Tokens for Munshi Quiet Editorial Utility */
+  --color-munshi-bg: #F7F6F2;
+  --color-munshi-surface: #FFFFFF;
+  --color-munshi-surface-subtle: #F0EFEA;
+  --color-munshi-foreground: #25231F;
+  --color-munshi-muted: #77736D;
+  --color-munshi-border: #E7E3DC;
+  --color-munshi-border-subtle: #F0ECE4;
+  --color-munshi-primary: #25231F;
+  --color-munshi-primary-foreground: #FFFFFF;
+  --color-munshi-accent: #B66B45;
+  --color-munshi-accent-soft: #F3E8E0;
+  --color-munshi-accent-strong: #8B4F35;
+  --color-munshi-success: #397A59;
+  --color-munshi-danger: #B84B43;
+
+  /* Typography Families */
+  --font-serif: 'Newsreader', Georgia, serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Compatibility scale for existing component definitions */
+  --color-munshi-50: #F7F6F2;
+  --color-munshi-100: #F3E8E0;
+  --color-munshi-200: #E7E3DC;
+  --color-munshi-300: #DBC09A;
+  --color-munshi-400: #CAA371;
+  --color-munshi-500: #B66B45;
+  --color-munshi-600: #A36D3F;
+  --color-munshi-700: #8B4F35;
+  --color-munshi-800: #5E5D59;
+  --color-munshi-900: #25231F;
+  --color-munshi-950: #141413;
+}
+
+:root {
+  --app-bg: #F7F6F2;
+  --app-fg: #25231F;
+  --app-surface: #FFFFFF;
+  --app-border: #E7E3DC;
+}
+
+html.dark {
+  --color-munshi-bg: #141413;
+  --color-munshi-surface: #1E1D1B;
+  --color-munshi-surface-subtle: #282724;
+  --color-munshi-foreground: #F4F2EC;
+  --color-munshi-muted: #9E9B93;
+  --color-munshi-border: #383632;
+  --color-munshi-border-subtle: #2D2C28;
+  --color-munshi-primary: #F4F2EC;
+  --color-munshi-primary-foreground: #141413;
+  --color-munshi-accent: #D97E52;
+  --color-munshi-accent-soft: #2E221B;
+  --color-munshi-accent-strong: #E59068;
+  --color-munshi-success: #4E9A72;
+  --color-munshi-danger: #D66057;
+
+  --app-bg: #141413;
+  --app-fg: #F4F2EC;
+  --app-surface: #1E1D1B;
+  --app-border: #383632;
 }
 
 body {
-  color: #0f172a;
-  background: #fbf9f5;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #25231F;
+  background-color: #F7F6F2;
+  font-family: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+html.dark body {
+  color: #F4F2EC;
+  background-color: #141413;
+}
+
+/* Editorial Serif Utility */
+.font-editorial {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.font-interface {
+  font-family: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* Custom scrollbars */
@@ -32,34 +97,54 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(140, 140, 140, 0.3);
+  background: rgba(119, 115, 109, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 100, 100, 0.5);
+  background: rgba(119, 115, 109, 0.45);
 }
 
-/* Print CSS according to PRD FE-18 */
+/* Clean document paper elevation */
+.shadow-paper {
+  box-shadow: 0 1px 3px rgba(37, 35, 31, 0.04), 0 8px 24px -4px rgba(37, 35, 31, 0.06);
+}
+
+.shadow-flyout {
+  box-shadow: 0 4px 20px -2px rgba(37, 35, 31, 0.08), 0 0 1px rgba(37, 35, 31, 0.1);
+}
+
+.shadow-modal {
+  box-shadow: 0 20px 48px -12px rgba(37, 35, 31, 0.16), 0 0 1px rgba(37, 35, 31, 0.12);
+}
+
+/* Print CSS according to PRD FE-18 & Design Spec */
 @media print {
   body {
     background: white !important;
     color: black !important;
   }
 
-  /* Hide everything except the document preview */
+  /* Hide application chrome, rail, toolbars, dialogs, buttons */
   header,
   nav,
-  .no-print,
+  aside,
+  #app-sidebar,
+  #app-topbar,
+  #mobile-navigation,
   #setup-bar,
   #capture-panel,
   #document-toolbar,
   #command-bar,
+  #contextual-ai-bar,
   .modal-backdrop,
+  .no-print,
   button {
     display: none !important;
   }
 
-  #document-panel {
+  #document-panel,
+  #editor-workspace,
+  main {
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
@@ -67,14 +152,18 @@ body {
     border: none !important;
     box-shadow: none !important;
     overflow: visible !important;
+    background: white !important;
   }
 
-  #munshi-document-preview {
+  #munshi-document-preview,
+  .document-sheet {
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
+    max-width: 100% !important;
+    background: white !important;
   }
 
   .layout-letter {

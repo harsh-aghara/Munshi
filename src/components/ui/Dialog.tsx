@@ -1,0 +1,115 @@
+import React, { useEffect, useRef } from 'react';
+import { clsx } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+import { X } from 'lucide-react';
+import { IconButton } from './IconButton';
+
+export interface DialogProps {
+  open?: boolean;
+  isOpen?: boolean;
+  onClose: () => void;
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  className?: string;
+}
+
+export const Dialog: React.FC<DialogProps> = ({
+  open,
+  isOpen,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  maxWidth = 'md',
+  className,
+}) => {
+  const isDialogOpen = open ?? isOpen ?? false;
+  const overlayRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isDialogOpen) {
+        onClose();
+      }
+    };
+    if (isDialogOpen) {
+      document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDialogOpen, onClose]);
+
+  if (!isDialogOpen) return null;
+
+  const maxWidthStyles = {
+    sm: 'max-w-sm',
+    md: 'max-w-md',
+    lg: 'max-w-lg',
+    xl: 'max-w-xl',
+    '2xl': 'max-w-2xl',
+  }[maxWidth];
+
+  return (
+    <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === overlayRef.current) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#25231F]/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+    >
+      <div
+        className={twMerge(
+          clsx(
+            'relative w-full rounded-2xl bg-[#FFFFFF] border border-[#E7E3DC] shadow-modal overflow-hidden animate-in zoom-in-95 duration-200',
+            maxWidthStyles,
+            className
+          )
+        )}
+      >
+        {/* Header */}
+        {(title || description) && (
+          <div className="flex items-start justify-between border-b border-[#E7E3DC] p-5">
+            <div>
+              {title && (
+                <h3 className="text-base font-semibold text-[#25231F] font-interface">
+                  {title}
+                </h3>
+              )}
+              {description && (
+                <p className="mt-1 text-xs text-[#77736D] leading-normal">{description}</p>
+              )}
+            </div>
+            <IconButton
+              label="Close dialog"
+              variant="ghost"
+              size="sm"
+              onClick={onClose}
+              className="-mr-1 -mt-1 text-[#77736D] hover:text-[#25231F]"
+            >
+              <X className="w-4 h-4" />
+            </IconButton>
+          </div>
+        )}
+
+        {/* Content */}
+        <div className="p-5 overflow-y-auto max-h-[calc(85vh-130px)]">{children}</div>
+
+        {/* Footer */}
+        {footer && (
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#E7E3DC] bg-[#F7F6F2]/50 px-5 py-3.5">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
