@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
+import { Portal } from './Portal';
 
 export interface SelectDropdownOption {
   value: string;
@@ -42,19 +43,109 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   disabled = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<React.CSSProperties>({});
+  const [isFlipped, setIsFlipped] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const activeOption = options.find((opt) => opt.value === value);
 
+  const calculatePosition = useCallback(() => {
+    if (!buttonRef.current) return null;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const shouldFlip =
+      menuPlacement === 'top'
+        ? true
+        : menuPlacement === 'bottom'
+        ? false
+        : spaceBelow < 200 && spaceAbove > spaceBelow;
+
+    const pos: React.CSSProperties = {
+      position: 'fixed',
+      zIndex: 50,
+      minWidth: Math.max(rect.width, 180),
+    };
+
+    if (shouldFlip) {
+      pos.bottom = window.innerHeight - rect.top + 4;
+      pos.maxHeight = Math.min(280, spaceAbove - 16);
+    } else {
+      pos.top = rect.bottom + 4;
+      pos.maxHeight = Math.min(280, Math.max(140, spaceBelow - 16));
+    }
+
+    if (menuAlign === 'right') {
+      const rightEdge = window.innerWidth - rect.right;
+      pos.right = Math.max(8, rightEdge);
+    } else {
+      pos.left = Math.max(8, Math.min(rect.left, window.innerWidth - 220));
+    }
+
+    return { pos, flipped: shouldFlip };
+  }, [menuAlign, menuPlacement]);
+
+  const updatePosition = useCallback(() => {
+    const result = calculatePosition();
+    if (result) {
+      setCoords(result.pos);
+      setIsFlipped(result.flipped);
+    }
+  }, [calculatePosition]);
+
+  const toggleDropdown = () => {
+    if (disabled) return;
+    if (!isOpen) {
+      const result = calculatePosition();
+      if (result) {
+        setCoords(result.pos);
+        setIsFlipped(result.flipped);
+      }
+      setIsOpen(true);
+    } else {
+      setIsOpen(false);
+    }
+  };
+
   useEffect(() => {
+    if (!isOpen) return;
+
+    updatePosition();
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         setIsOpen(false);
       }
     };
+
+    const handleScrollOrResize = () => {
+      updatePosition();
+    };
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node) &&
+        buttonRef.current &&
+        !buttonRef.current.contains(e.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+    window.addEventListener('scroll', handleScrollOrResize, { passive: true, capture: true });
+    window.addEventListener('resize', handleScrollOrResize, { passive: true });
+    document.addEventListener('mousedown', handleClickOutside);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen, updatePosition]);
 
   const handleSelect = (val: string) => {
     onChange(val);
@@ -62,14 +153,15 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   };
 
   const defaultButtonStyles =
-    'flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-2 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-all cursor-pointer shadow-2xs';
+    'flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 active:scale-[0.99] transition-all duration-100 ease-out cursor-pointer shadow-2xs';
 
   return (
-    <div ref={containerRef} className={`relative ${isOpen ? 'z-50' : 'z-10'} ${className}`}>
+    <div className={`relative inline-block ${className}`}>
       {/* Trigger Button */}
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onClick={toggleDropdown}
         disabled={disabled}
         title={title}
         aria-haspopup="listbox"
@@ -86,38 +178,35 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
           </span>
         </div>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-munshi-muted transition-transform duration-200 ${
+          className={`h-3.5 w-3.5 shrink-0 text-munshi-muted transition-transform duration-150 ease-out ${
             isOpen ? 'rotate-180 text-munshi-accent' : 'opacity-70'
           }`}
         />
       </button>
 
-      {/* Popover Dropdown Menu */}
+      {/* Popover Dropdown Menu Rendered via Portal */}
       {isOpen && (
-        <>
-          {/* Transparent Backdrop to capture clicks outside */}
+        <Portal>
+          {/* Transparent Backdrop to close */}
           <div
-            className="fixed inset-0 z-40"
+            className="fixed inset-0 z-50 bg-transparent"
             onClick={() => setIsOpen(false)}
-            aria-hidden="true"
           />
 
-          {/* Menu Box */}
           <div
+            ref={menuRef}
+            style={coords}
             role="listbox"
-            className={`absolute z-50 rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal animate-in fade-in zoom-in-95 duration-100 max-h-64 overflow-y-auto scrollbar-thin ${
-              menuPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-            } ${menuAlign === 'right' ? 'right-0' : 'left-0'} ${
-              menuClassName || 'w-full min-w-[220px]'
-            }`}
+            className={`rounded-xl border border-munshi-border bg-munshi-surface py-1 shadow-flyout overflow-y-auto scrollbar-thin ${
+              isFlipped ? 'animate-dropdown-top' : 'animate-dropdown-bottom'
+            } ${menuClassName || 'w-56'}`}
           >
             {headerTitle && (
-              <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
+              <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border/60 mb-1">
                 {headerTitle}
               </div>
             )}
-
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 px-1">
               {options.map((opt) => {
                 const isSelected = opt.value === value;
                 return (
@@ -127,33 +216,30 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(opt.value)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left transition-colors duration-75 cursor-pointer ${
                       isSelected
                         ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
-                        : 'text-munshi-foreground hover:bg-munshi-surface-subtle font-medium'
+                        : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       {opt.icon && <span className="shrink-0">{opt.icon}</span>}
                       <span className="truncate">{opt.label}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
                       {opt.secondaryLabel && (
-                        <span className="text-[11px] text-munshi-muted font-normal">
-                          {opt.secondaryLabel}
+                        <span className="text-[10px] text-munshi-muted truncate font-normal">
+                          ({opt.secondaryLabel})
                         </span>
                       )}
-                      {isSelected && (
-                        <Check className="h-3.5 w-3.5 text-munshi-accent shrink-0 ml-1" />
-                      )}
                     </div>
+                    {isSelected && (
+                      <Check className="h-3.5 w-3.5 text-munshi-accent shrink-0 ml-1.5" />
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
-        </>
+        </Portal>
       )}
     </div>
   );

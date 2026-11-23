@@ -26,13 +26,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-medium transition-all duration-150 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-munshi-accent/40 disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] cursor-pointer';
+      'inline-flex items-center justify-center font-medium transition-all duration-150 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-munshi-accent/40 disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] cursor-pointer whitespace-nowrap leading-none';
 
     const sizeStyles = {
-      xs: 'text-[11px] px-2 py-1 gap-1.5 rounded-md h-7',
-      sm: 'text-xs px-2.5 py-1.5 gap-1.5 rounded-lg h-8',
-      md: 'text-sm px-3.5 py-2 gap-2 rounded-xl h-9.5',
-      lg: 'text-base px-5 py-2.5 gap-2.5 rounded-xl h-11',
+      xs: 'text-[11px] px-2.5 py-1.5 gap-1.5 rounded-md min-h-[1.875rem]',
+      sm: 'text-xs px-3 py-2 gap-1.5 rounded-lg min-h-[2.25rem]',
+      md: 'text-sm px-4 py-2.5 gap-2 rounded-xl min-h-[2.625rem]',
+      lg: 'text-base px-5 py-3 gap-2.5 rounded-xl min-h-[3rem]',
     }[size];
 
     const variantStyles = {
@@ -58,13 +58,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {isLoading ? (
-          <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent shrink-0" />
         ) : (
-          icon && iconPosition === 'left' && <span className="shrink-0">{icon}</span>
+          icon && iconPosition === 'left' && <span className="shrink-0 flex items-center">{icon}</span>
         )}
-        {children && <span>{children}</span>}
+        {children}
         {!isLoading && icon && iconPosition === 'right' && (
-          <span className="shrink-0">{icon}</span>
+          <span className="shrink-0 flex items-center">{icon}</span>
         )}
       </button>
     );
