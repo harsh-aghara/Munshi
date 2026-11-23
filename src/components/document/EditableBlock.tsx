@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getLanguageByCode } from '@/config/languages';
 import type { DraftBlock } from '@/contracts';
-import { AlertTriangle, FileText, Lock, Pencil, Check } from 'lucide-react';
+import { FileText, Lock } from 'lucide-react';
 
 interface EditableBlockProps {
   block: DraftBlock;
@@ -32,7 +32,6 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
     setFocusedEvidenceId,
     updateDraftBlock,
     commitDraftBlockEdit,
-    verifyDraftBlock,
   } = useMunshiStore();
 
   const [text, setText] = useState(block.text);
@@ -41,15 +40,13 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
 
   const langDef = getLanguageByCode(draft?.lang || 'en-IN');
   const isPlaying = currentTTSBlockId === block.id;
-  const isUnverified = block.grounding === 'unverified';
   const isLocked = block.locked || readOnly;
 
-  // Sync external text changes (e.g. from LLM streaming, tone changes, translations)
+  // Sync external text updates (tone changes, translations, streaming)
   useEffect(() => {
     setText(block.text);
   }, [block.text]);
 
-  // Dynamic auto-resize for textarea height to fit content perfectly without scrollbars
   const autoResize = () => {
     const el = textareaRef.current;
     if (!el) return;
@@ -60,6 +57,13 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
   useEffect(() => {
     autoResize();
   }, [text, isFocused]);
+
+  useEffect(() => {
+    if (isFocused) {
+      textareaRef.current?.focus();
+      autoResize();
+    }
+  }, [isFocused]);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
@@ -80,101 +84,115 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
     ? { fontFamily: langDef.fontFamily }
     : undefined;
 
+  const isIndic = langDef?.script && langDef.script !== 'Latin';
+  const leadingClass = isIndic
+    ? 'leading-[1.8] tracking-normal'
+    : 'leading-relaxed tracking-normal';
+
+  // Soft inline blank slot styling for genuinely missing placeholders [ ... ] (ZERO warning triangles)
+  const renderTextWithBlankSlots = (content: string) => {
+    const parts = content.split(/(\[[^\]]+\])/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('[') && part.endsWith(']')) {
+        return (
+          <span
+            key={idx}
+            className="inline-block bg-[#FDF6E2] text-[#785318] dark:bg-[#2B2312] dark:text-[#E5AD47] border-b border-dashed border-[#785318]/50 dark:border-[#E5AD47]/50 px-1 py-0.5 rounded-[2px] font-mono text-xs mx-0.5 select-text"
+          >
+            {part}
+          </span>
+        );
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  };
+
   if (isLocked) {
     return (
       <div
-        className={`group relative rounded-xl p-2 transition-all ${
-          isPlaying ? 'bg-amber-100/70 ring-2 ring-amber-400' : ''
+        className={`group relative rounded-[3px] -mx-2 px-2 -my-0.5 py-0.5 transition-colors ${
+          isPlaying ? 'bg-amber-50/70 dark:bg-amber-950/30 ring-1 ring-amber-400' : ''
         } ${className}`}
       >
-        <div className="flex items-start gap-1.5 text-slate-500">
-          <Lock className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
+        <div className="flex items-start gap-1.5 text-munshi-muted">
+          <Lock className="h-3.5 w-3.5 text-munshi-muted/80 mt-1 shrink-0" />
           <p
             dir="auto"
             style={fontFamilyStyle}
-            className={`whitespace-pre-line leading-relaxed text-slate-800 ${textareaClassName}`}
+            className={`whitespace-pre-line text-munshi-foreground ${leadingClass} ${textareaClassName}`}
           >
-            {text}
+            {renderTextWithBlankSlots(text)}
           </p>
         </div>
       </div>
     );
   }
 
+  // Check if text has unfilled placeholder bracket slots
+  const hasPlaceholders = /\[[^\]]+\]/.test(text);
+
   return (
     <div
-      className={`group relative rounded-xl transition-all ${
+      className={`group relative rounded-[3px] transition-colors ${
         isPlaying
-          ? 'bg-amber-100/70 ring-2 ring-amber-400 p-1.5'
+          ? 'bg-amber-50/70 dark:bg-amber-950/30 ring-1 ring-amber-400 -mx-2 px-2 -my-0.5 py-0.5'
           : isFocused
-          ? 'bg-white ring-2 ring-munshi-500/20 border border-munshi-400 shadow-soft-sm p-1.5'
-          : isUnverified
-          ? 'bg-amber-50/60 dark:bg-amber-950/20 border-l-2 border-amber-400/90 pl-2 pr-1.5 py-1'
-          : 'p-1.5 transition-colors'
+          ? 'bg-munshi-surface ring-1 ring-munshi-border shadow-2xs -mx-2 px-2 -my-0.5 py-0.5'
+          : 'hover:bg-munshi-surface-subtle/50 -mx-2 px-2 -my-0.5 py-0.5 cursor-text'
       } ${className}`}
     >
-      {/* Print-only clean vector paragraph (zero textarea scrollbar artifacts in PDF) */}
+      {/* Print-only clean vector paragraph (zero scrollbar artifacts in PDF) */}
       <div className="hidden print:block">
-        {prefix}
         <p
           dir="auto"
           style={fontFamilyStyle}
-          className={`whitespace-pre-line leading-relaxed text-slate-900 ${textareaClassName}`}
+          className={`whitespace-pre-line text-black ${leadingClass} ${textareaClassName}`}
         >
+          {prefix && <span className="mr-1.5 font-bold">{prefix}</span>}
           {text}
         </p>
       </div>
 
-      {/* Screen interactive in-place editor */}
+      {/* Screen in-place editor */}
       <div className="print:hidden">
-        {/* Review logo & Reviewed button positioned at the top left outside the selected text */}
-        {isUnverified && (
-          <div className="absolute -top-3.5 left-0 z-20 select-none">
-            {/* Small Review logo sign (visible when not hovering the reviewed action) */}
-            <div
-              className="group-hover:hidden flex items-center gap-1 rounded-full bg-amber-100/95 dark:bg-amber-950/90 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-300 shadow-2xs"
-              title="Review unverified detail"
-            >
-              <AlertTriangle className="h-2.5 w-2.5 text-amber-600 shrink-0" />
-              <span>Review</span>
+        {!isFocused ? (
+          /* Quiet Editorial Reader View: Perfect alignment, selectable across paragraphs */
+          <div
+            dir="auto"
+            style={fontFamilyStyle}
+            onClick={handleFocus}
+            className={`w-full whitespace-pre-line text-munshi-foreground ${leadingClass} cursor-text select-text ${textareaClassName}`}
+          >
+            {prefix && (
+              <span className="inline-block mr-1.5 select-none">{prefix}</span>
+            )}
+            {renderTextWithBlankSlots(text)}
+          </div>
+        ) : (
+          /* Active Click-to-Edit Mode: Borderless, focused textarea */
+          <div className="flex items-start gap-1.5">
+            {prefix && (
+              <div className="shrink-0 select-none pt-0.5">{prefix}</div>
+            )}
+            <div className="relative w-full">
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={text}
+                dir="auto"
+                spellCheck={false}
+                onChange={handleChange}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                placeholder={placeholder}
+                style={fontFamilyStyle}
+                className={`w-full resize-none overflow-hidden bg-transparent border-0 p-0 text-munshi-foreground focus:outline-none focus:ring-0 font-[inherit] ${leadingClass} placeholder:text-munshi-muted/50 transition-colors ${textareaClassName}`}
+              />
             </div>
-
-            {/* Reviewed confirmation button (visible on hover at top-left outside text) */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                verifyDraftBlock(block.id);
-              }}
-              title="Click to confirm detail as reviewed"
-              className="hidden group-hover:flex items-center gap-1 rounded-full bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-400 dark:border-emerald-600 shadow-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer transition-all animate-in fade-in"
-            >
-              <Check className="h-3 w-3 text-emerald-600" />
-              <span>Reviewed</span>
-            </button>
           </div>
         )}
 
-        <div className="flex items-start gap-1">
-          {prefix && <div className="shrink-0 select-none pt-0.5">{prefix}</div>}
-          <div className="relative w-full">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={text}
-              dir="auto"
-              spellCheck={false}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              placeholder={placeholder}
-              style={fontFamilyStyle}
-              className={`w-full resize-none overflow-hidden bg-transparent border-0 p-0 text-slate-900 focus:outline-none focus:ring-0 leading-relaxed placeholder:text-slate-300 transition-colors ${textareaClassName}`}
-            />
-          </div>
-        </div>
-
-        {/* Provenance & Grounding Chips */}
+        {/* Quiet Provenance & Citation Chips (ZERO warning triangles or caution badges) */}
         {groundingPolicy !== 'creative' && block.evidenceIds && block.evidenceIds.length > 0 && (
           <div
             className={`mt-1 flex flex-wrap items-center gap-1.5 transition-opacity ${
@@ -188,23 +206,16 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
                 onClick={() =>
                   setFocusedEvidenceId(focusedEvidenceId === evId ? null : evId)
                 }
-                className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                   focusedEvidenceId === evId
-                    ? 'bg-munshi-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-munshi-foreground text-munshi-surface'
+                    : 'bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground'
                 }`}
               >
                 <FileText className="h-2.5 w-2.5" />
                 <span>Citation</span>
               </button>
             ))}
-
-            {isUnverified && (
-              <span className="flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 border border-rose-200">
-                <AlertTriangle className="h-2.5 w-2.5 text-rose-600" />
-                Unverified
-              </span>
-            )}
           </div>
         )}
       </div>

@@ -15,36 +15,37 @@ export const ProseLayout: React.FC<ProseLayoutProps> = ({
 }) => {
   const getBlock = (role: string) => blocks.find((b) => b.role === role);
   const title = getBlock('title');
-  const otherBlocks = blocks.filter((b) => b.role !== 'title');
+  const otherBlocks = blocks.filter((b) => b.role !== 'title' && b.role !== 'disclaimer');
 
   return (
-    <div className="layout-prose mx-auto max-w-2xl space-y-4 text-sm leading-relaxed text-slate-900 font-normal">
+    <div className="layout-prose w-full text-sm sm:text-base leading-relaxed text-munshi-foreground font-normal">
       {title && (
-        <div className="border-b border-slate-200 pb-3 mb-2">
+        <div className="border-b border-munshi-border-subtle pb-3 mb-5">
           <EditableBlock
             block={title}
             groundingPolicy={groundingPolicy}
-            textareaClassName="text-xl sm:text-2xl font-bold text-slate-900 text-center tracking-tight"
+            textareaClassName="text-lg sm:text-xl font-editorial font-bold text-munshi-foreground text-center tracking-tight"
             placeholder="Document Title..."
           />
         </div>
       )}
 
-      <div className="space-y-4 pt-1">
+      <div className="flex flex-col">
         {otherBlocks.map((b) => (
-          <EditableBlock
-            key={b.id}
-            block={b}
-            groundingPolicy={groundingPolicy}
-            textareaClassName={
-              b.role === 'heading'
-                ? 'text-base font-bold text-slate-900'
-                : 'leading-relaxed text-slate-800 text-justify sm:text-left'
-            }
-            placeholder={
-              b.role === 'heading' ? 'Heading...' : 'Type paragraph here...'
-            }
-          />
+          <div key={b.id} className={b.role === 'heading' ? 'mt-5 mb-2.5' : 'mb-4'}>
+            <EditableBlock
+              block={b}
+              groundingPolicy={groundingPolicy}
+              textareaClassName={
+                b.role === 'heading'
+                  ? 'text-sm sm:text-base font-bold text-munshi-foreground tracking-tight'
+                  : 'leading-relaxed text-munshi-foreground text-justify sm:text-left'
+              }
+              placeholder={
+                b.role === 'heading' ? 'Heading...' : 'Type paragraph here...'
+              }
+            />
+          </div>
         ))}
       </div>
     </div>

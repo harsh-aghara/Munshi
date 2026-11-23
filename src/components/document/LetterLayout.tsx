@@ -1,215 +1,266 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import type { DraftBlock } from '@/contracts';
 import { EditableBlock } from './EditableBlock';
-import { useMunshiStore } from '@/store/useMunshiStore';
-import { UserCheck, UserX, ChevronDown } from 'lucide-react';
 
 interface LetterLayoutProps {
   blocks: DraftBlock[];
   groundingPolicy: 'strict' | 'facts' | 'creative';
+  lang?: string;
 }
+
+/** Check if text already starts with a prefix to prevent duplicate label slop */
+const hasExistingSubjectPrefix = (txt: string): boolean =>
+  /^(subject|विषय|વિષય|பொருள்|విషయం|ವಿಷಯ|വിഷയം|ਵਿਸ਼ਾ|বিষয়|বিষয়)\s*[:\-—]/i.test(
+    txt.trim()
+  );
+
+const hasExistingEnclosurePrefix = (txt: string): boolean =>
+  /^(enclosure|enclosures|संलग्नक|બીડાણ|બિડાણ|இணைப்பு|সংযুক্তি)\s*[:\-—]/i.test(
+    txt.trim()
+  );
+
+/** Language-aware subject prefix without hardcoding English */
+const getLocalizedSubjectLabel = (lang?: string): string => {
+  const code = (lang || 'en').toLowerCase().split('-')[0];
+  switch (code) {
+    case 'hi':
+      return 'विषय';
+    case 'gu':
+      return 'વિષય';
+    case 'mr':
+      return 'विषय';
+    case 'bn':
+      return 'বিষয়';
+    case 'ta':
+      return 'பொருள்';
+    case 'te':
+      return 'విషయం';
+    case 'kn':
+      return 'ವಿಷಯ';
+    case 'ml':
+      return 'വിഷയം';
+    case 'pa':
+      return 'ਵਿਸ਼ਾ';
+    case 'or':
+      return 'ବିଷୟ';
+    case 'en':
+    default:
+      return 'Subject';
+  }
+};
+
+/** Language-aware enclosures prefix without hardcoding English */
+const getLocalizedEnclosuresLabel = (lang?: string): string => {
+  const code = (lang || 'en').toLowerCase().split('-')[0];
+  switch (code) {
+    case 'hi':
+      return 'संलग्नक';
+    case 'gu':
+      return 'બીડાણ';
+    case 'mr':
+      return 'संलग्नक';
+    case 'bn':
+      return 'সংযুক্তি';
+    case 'ta':
+      return 'இணைப்பு';
+    case 'en':
+    default:
+      return 'Enclosures';
+  }
+};
 
 export const LetterLayout: React.FC<LetterLayoutProps> = ({
   blocks,
   groundingPolicy,
+  lang = 'en-IN',
 }) => {
-  const { userProfile, updateDraftBlock, commitDraftBlockEdit, setShowProfileModal } =
-    useMunshiStore();
-  const [senderMode, setSenderMode] = useState<'profile' | 'custom' | null>(null);
+  // Extract header row items (sender & date)
+  const sender = blocks.find((b) => b.role === 'sender');
+  const date = blocks.find((b) => b.role === 'date');
+  const hasHeader = Boolean(sender || date);
 
-  const getBlock = (role: string) => blocks.find((b) => b.role === role);
-  const getBlocks = (role: string) => blocks.filter((b) => b.role === role);
-
-  const sender = getBlock('sender');
-  const date = getBlock('date');
-  const recipient = getBlock('recipient');
-  const subject = getBlock('subject');
-  const salutation = getBlock('salutation');
-  const bodyBlocks = getBlocks('body');
-  const closing = getBlock('closing');
-  const enclosures = getBlock('enclosures');
-  const disclaimer = getBlock('disclaimer');
-
-  const handleUseMyProfile = () => {
-    if (!sender) return;
-    if (!userProfile.fullName) {
-      setShowProfileModal(true);
-      return;
-    }
-
-    const formattedProfile = [
-      userProfile.fullName,
-      userProfile.designation,
-      userProfile.organization,
-      userProfile.address,
-      userProfile.phone ? `Phone: ${userProfile.phone}` : null,
-      userProfile.email ? `Email: ${userProfile.email}` : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    setSenderMode('profile');
-    updateDraftBlock(sender.id, formattedProfile);
-    commitDraftBlockEdit(sender.id, formattedProfile);
-  };
-
-  const handleSwitchToCustom = () => {
-    setSenderMode('custom');
-  };
+  // All remaining blocks in their authentic logical sequence (never drop any block)
+  const sequentialBlocks = blocks.filter(
+    (b) => b.role !== 'sender' && b.role !== 'date' && b.role !== 'disclaimer'
+  );
 
   return (
-    <div className="layout-letter mx-auto max-w-2xl space-y-3.5 sm:space-y-4 text-xs sm:text-sm text-slate-900 leading-relaxed font-normal">
-      {/* Sender and Date row */}
-      <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-100 pb-2.5">
-        {sender && (
-          <div className="font-medium text-slate-700 max-w-xs flex-1 space-y-1">
-            {/* Sender Selection Options */}
-            <div className="flex flex-wrap items-center gap-1.5 no-print text-[10px]">
-              <button
-                type="button"
-                onClick={handleUseMyProfile}
-                title="Fill sender details from your stored profile"
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
-                  senderMode === 'profile'
-                    ? 'bg-munshi-accent text-white font-semibold'
-                    : 'bg-munshi-accent-soft text-munshi-accent-strong hover:bg-munshi-accent hover:text-white'
-                }`}
-              >
-                <UserCheck className="h-3 w-3" />
-                <span>
-                  {userProfile.fullName ? `Fill: ${userProfile.fullName.split(' ')[0]}` : 'Set Up Profile'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSwitchToCustom}
-                title="Write on behalf of someone else (e.g. client, friend, family)"
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
-                  senderMode === 'custom'
-                    ? 'bg-slate-700 text-white font-semibold'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                }`}
-              >
-                <UserX className="h-3 w-3" />
-                <span>On behalf of someone else</span>
-              </button>
+    <div className="layout-letter w-full text-sm sm:text-base text-munshi-foreground font-normal">
+      {/* 1. Sender and Date Header Row (Only render divider if sender or date exists) */}
+      {hasHeader && (
+        <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-munshi-border-subtle pb-3 mb-6">
+          {sender ? (
+            <div className="font-medium text-munshi-foreground max-w-xs flex-1">
+              <EditableBlock
+                block={sender}
+                groundingPolicy={groundingPolicy}
+                textareaClassName="font-medium text-munshi-foreground"
+                placeholder="Sender details / Name..."
+              />
             </div>
+          ) : (
+            <div className="flex-1" />
+          )}
 
-            <EditableBlock
-              block={sender}
-              groundingPolicy={groundingPolicy}
-              textareaClassName="font-medium text-slate-700"
-              placeholder="Sender details / Name..."
-            />
-          </div>
-        )}
-        {date && (
-          <div className="sm:text-right font-medium text-slate-600 ml-auto max-w-xs">
-            <EditableBlock
-              block={date}
-              groundingPolicy={groundingPolicy}
-              textareaClassName="sm:text-right font-medium text-slate-600"
-              placeholder="Date..."
-            />
-          </div>
-        )}
+          {date && (
+            <div className="sm:text-right font-medium text-munshi-muted ml-auto max-w-xs shrink-0">
+              <EditableBlock
+                block={date}
+                groundingPolicy={groundingPolicy}
+                textareaClassName="sm:text-right font-medium text-munshi-muted"
+                placeholder="Date..."
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. Sequential Document Blocks (Fully dynamic for all doctypes without hardcoding) */}
+      <div className="flex flex-col">
+        {sequentialBlocks.map((block) => {
+          switch (block.role) {
+            case 'title':
+              return (
+                <div key={block.id} className="mb-5">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="font-editorial font-bold text-lg sm:text-xl text-center text-munshi-foreground tracking-tight"
+                    placeholder="Document Title..."
+                  />
+                </div>
+              );
+
+            case 'recipient':
+              return (
+                <div key={block.id} className="mb-5 max-w-md">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="font-medium text-munshi-foreground"
+                    placeholder="Recipient office & designation..."
+                  />
+                </div>
+              );
+
+            case 'subject': {
+              const alreadyHasPrefix = hasExistingSubjectPrefix(block.text);
+              const subjectPrefix = !alreadyHasPrefix ? (
+                <span className="font-editorial font-bold text-munshi-foreground text-sm sm:text-base mr-1.5 select-none">
+                  {getLocalizedSubjectLabel(lang)}:
+                </span>
+              ) : undefined;
+
+              return (
+                <div key={block.id} className="mb-5 font-semibold text-munshi-foreground">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    prefix={subjectPrefix}
+                    textareaClassName="font-editorial font-bold text-sm sm:text-base text-munshi-foreground"
+                    placeholder="Subject line..."
+                  />
+                </div>
+              );
+            }
+
+            case 'salutation':
+              return (
+                <div key={block.id} className="mb-4 font-semibold text-munshi-foreground">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="font-semibold text-munshi-foreground"
+                    placeholder="Salutation (e.g. Respected Sir/Madam,)..."
+                  />
+                </div>
+              );
+
+            case 'heading':
+              return (
+                <div key={block.id} className="mt-5 mb-2.5 font-bold text-sm sm:text-base text-munshi-foreground">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="font-bold text-sm sm:text-base text-munshi-foreground tracking-tight"
+                    placeholder="Section Heading..."
+                  />
+                </div>
+              );
+
+            case 'body':
+              return (
+                <div key={block.id} className="mb-4">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="text-munshi-foreground text-justify sm:text-left leading-relaxed text-sm sm:text-base"
+                    placeholder="Body paragraph..."
+                  />
+                </div>
+              );
+
+            case 'stanza':
+              return (
+                <div key={block.id} className="my-3">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="italic text-center text-munshi-foreground leading-loose"
+                    placeholder="Stanza..."
+                  />
+                </div>
+              );
+
+            case 'closing':
+              return (
+                <div key={block.id} className="mt-6 mb-4 max-w-xs font-medium text-munshi-foreground">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="font-medium text-munshi-foreground"
+                    placeholder="Closing..."
+                  />
+                </div>
+              );
+
+            case 'enclosures': {
+              const alreadyHasEnclosurePrefix = hasExistingEnclosurePrefix(block.text);
+              const enclosurePrefix = !alreadyHasEnclosurePrefix ? (
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-munshi-muted mr-1.5 select-none">
+                  {getLocalizedEnclosuresLabel(lang)}:
+                </span>
+              ) : undefined;
+
+              return (
+                <div key={block.id} className="mt-6 pt-3 text-xs text-munshi-muted border-t border-munshi-border-subtle">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    prefix={enclosurePrefix}
+                    textareaClassName="text-xs text-munshi-muted"
+                    placeholder="Enclosures..."
+                  />
+                </div>
+              );
+            }
+
+            default:
+              return (
+                <div key={block.id} className="mb-4">
+                  <EditableBlock
+                    block={block}
+                    groundingPolicy={groundingPolicy}
+                    textareaClassName="text-munshi-foreground"
+                    placeholder="Content..."
+                  />
+                </div>
+              );
+          }
+        })}
       </div>
-
-      {/* Recipient */}
-      {recipient && (
-        <div className="max-w-md font-medium text-slate-800">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1.5">
-            To:
-          </div>
-          <EditableBlock
-            block={recipient}
-            groundingPolicy={groundingPolicy}
-            textareaClassName="font-medium text-slate-800"
-            placeholder="Recipient details..."
-          />
-        </div>
-      )}
-
-      {/* Subject Line */}
-      {subject && (
-        <div className="rounded-xl bg-slate-50/90 p-1 border-l-4 border-munshi-600 shadow-soft-sm">
-          <EditableBlock
-            block={subject}
-            groundingPolicy={groundingPolicy}
-            prefix={<span className="text-slate-500 font-semibold mr-1">Subject:</span>}
-            textareaClassName="font-bold text-slate-900"
-            placeholder="Subject line..."
-          />
-        </div>
-      )}
-
-      {/* Salutation */}
-      {salutation && (
-        <div className="font-semibold text-slate-900 pt-0.5">
-          <EditableBlock
-            block={salutation}
-            groundingPolicy={groundingPolicy}
-            textareaClassName="font-semibold text-slate-900"
-            placeholder="Salutation (e.g., Respected Sir/Madam,)..."
-          />
-        </div>
-      )}
-
-      {/* Body Blocks */}
-      <div className="space-y-2.5 sm:space-y-3">
-        {bodyBlocks.map((block) => (
-          <EditableBlock
-            key={block.id}
-            block={block}
-            groundingPolicy={groundingPolicy}
-            textareaClassName="leading-relaxed text-slate-900 text-justify sm:text-left"
-            placeholder="Type body paragraph here..."
-          />
-        ))}
-      </div>
-
-      {/* Closing */}
-      {closing && (
-        <div className="pt-2 sm:pt-3 max-w-xs font-medium text-slate-800">
-          <EditableBlock
-            block={closing}
-            groundingPolicy={groundingPolicy}
-            textareaClassName="font-medium text-slate-800"
-            placeholder="Closing (e.g., Yours faithfully,)..."
-          />
-        </div>
-      )}
-
-      {/* Enclosures */}
-      {enclosures && (
-        <div className="pt-2 sm:pt-3 text-xs text-slate-600 border-t border-slate-100">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1.5">
-            Enclosures:
-          </div>
-          <EditableBlock
-            block={enclosures}
-            groundingPolicy={groundingPolicy}
-            textareaClassName="text-xs text-slate-600"
-            placeholder="Enclosures..."
-          />
-        </div>
-      )}
-
-      {/* Disclaimer block (locked official notice) */}
-      {disclaimer && (
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 text-xs text-slate-500 italic">
-          <div className="text-slate-600 font-semibold mb-1">Official Notice</div>
-          <EditableBlock
-            block={disclaimer}
-            groundingPolicy={groundingPolicy}
-            readOnly={true}
-            textareaClassName="italic text-slate-500 text-xs"
-          />
-        </div>
-      )}
     </div>
   );
 };

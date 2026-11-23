@@ -14,29 +14,29 @@ export const VerseLayout: React.FC<VerseLayoutProps> = ({
   groundingPolicy,
 }) => {
   const title = blocks.find((b) => b.role === 'title');
-  const stanzas = blocks.filter((b) => b.role !== 'title');
+  const stanzas = blocks.filter((b) => b.role !== 'title' && b.role !== 'disclaimer');
 
   return (
-    <div className="layout-verse mx-auto max-w-xl py-3 text-center space-y-4 sm:space-y-6 font-serif">
+    <div className="layout-verse mx-auto w-full max-w-xl py-3 text-center text-munshi-foreground font-serif">
       {title && (
-        <div className="space-y-2">
+        <div className="space-y-2 mb-6">
           <EditableBlock
             block={title}
             groundingPolicy={groundingPolicy}
-            textareaClassName="text-2xl font-bold text-slate-900 tracking-wide font-sans text-center"
+            textareaClassName="text-xl sm:text-2xl font-bold text-munshi-foreground tracking-wide font-sans text-center"
             placeholder="Poem Title..."
           />
-          <div className="mx-auto h-0.5 w-12 bg-munshi-400 rounded-full" />
+          <div className="mx-auto h-0.5 w-12 bg-munshi-accent/50 rounded-full" />
         </div>
       )}
 
       <div className="space-y-6">
         {stanzas.map((stanza) => (
-          <div key={stanza.id} className="rounded-2xl p-2 transition-all">
+          <div key={stanza.id} className="py-1">
             <EditableBlock
               block={stanza}
               groundingPolicy={groundingPolicy}
-              textareaClassName="text-base text-slate-800 leading-loose italic text-center"
+              textareaClassName="text-sm sm:text-base text-munshi-foreground leading-loose italic text-center"
               placeholder="Type stanza here..."
             />
           </div>
