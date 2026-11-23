@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { saveDocument } from '@/lib/documents-storage';
+import { saveDocument, getSavedDocuments, deleteSavedDocument, type SavedDocument } from '@/lib/documents-storage';
 import type {
   CaseState,
   Draft,
@@ -52,6 +52,7 @@ export interface MunshiStoreState {
   // UI State
   isLoading: boolean;
   loadingMessage: string;
+  statusNotification: { message: string; type: 'success' | 'info' } | null;
   error: ApiError | null;
   activePhoneTab: 'capture' | 'document';
   activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'settings';
@@ -87,6 +88,8 @@ export interface MunshiStoreState {
   resolveConflict: (factKey: string, chosenValue: string) => void;
   updateContact: (contactId: string, partial: Partial<Contact>) => void;
   setLoading: (loading: boolean, message?: string) => void;
+  setStatusNotification: (notif: { message: string; type: 'success' | 'info' } | null) => void;
+  notifySuccess: (message: string, durationMs?: number) => void;
   setError: (error: ApiError | null) => void;
   setActivePhoneTab: (tab: 'capture' | 'document') => void;
   setIsPlayingTTS: (playing: boolean, blockId?: string | null) => void;
@@ -100,6 +103,10 @@ export interface MunshiStoreState {
   commitDraftBlockEdit: (blockId: string, newText: string) => void;
   verifyDraftBlock: (blockId: string) => void;
   resetNewCase: () => void;
+  closeActiveDraft: () => void;
+  saveCurrentDraft: () => boolean;
+  openSavedDraft: (savedDoc: SavedDocument) => void;
+  deleteSavedDraft: (docId: string) => SavedDocument[];
   rehydrate: () => void;
 }
 
@@ -161,6 +168,9 @@ function loadInitialSidebar(): boolean {
   try {
     const saved = localStorage.getItem(LOCAL_STORAGE_SIDEBAR_KEY);
     if (saved !== null) return saved === 'true';
+    if (window.innerWidth >= 1280 && getSavedDocuments().length > 0) {
+      return true;
+    }
   } catch (e) {
     console.error('Failed to load sidebar state', e);
   }
@@ -177,9 +187,28 @@ function loadInitialSession(): {
     return { caseState: null, draft: null, contacts: [] };
   }
   try {
+    // Check if saved documents storage was cleared or has no documents
+    const savedDocsRaw = localStorage.getItem('munshi_saved_documents_v4');
+    let hasSavedDocs = false;
+    if (savedDocsRaw) {
+      try {
+        const parsedSaved = JSON.parse(savedDocsRaw);
+        if (Array.isArray(parsedSaved) && parsedSaved.length > 0) {
+          hasSavedDocs = true;
+        }
+      } catch {
+        hasSavedDocs = false;
+      }
+    }
+
     const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      // If saved documents storage was cleared (0 documents), purge any stale session draft
+      if (!hasSavedDocs && parsed.draft) {
+        sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        return { caseState: null, draft: null, contacts: [] };
+      }
       return {
         caseState: parsed.caseState || null,
         draft: parsed.draft || null,
@@ -220,6 +249,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
 
     isLoading: false,
     loadingMessage: '',
+    statusNotification: null,
     error: null,
     activePhoneTab: 'capture',
     activeView: 'home',
@@ -461,6 +491,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
       };
 
       state.setDraft(nextVersionDraft, true);
+      state.notifySuccess(`Saved edit · v${nextVersionDraft.version}`);
     },
 
     verifyDraftBlock: (blockId: string) => {
@@ -570,7 +601,27 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
     },
 
     setLoading: (loading: boolean, message: string = '') =>
-      set({ isLoading: loading, loadingMessage: message }),
+      set((state) => ({
+        isLoading: loading,
+        loadingMessage: message,
+        statusNotification: loading ? null : state.statusNotification,
+      })),
+
+    setStatusNotification: (notif) => set({ statusNotification: notif }),
+
+    notifySuccess: (message: string, durationMs: number = 3000) => {
+      set({
+        statusNotification: { message, type: 'success' },
+        isLoading: false,
+        loadingMessage: '',
+      });
+      setTimeout(() => {
+        const current = get().statusNotification;
+        if (current?.message === message) {
+          set({ statusNotification: null });
+        }
+      }, durationMs);
+    },
 
     setError: (error: ApiError | null) => set({ error }),
 
@@ -597,6 +648,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         focusedEvidenceId: null,
         isLoading: false,
         loadingMessage: '',
+        statusNotification: null,
         error: null,
         activePhoneTab: 'capture',
         activeView: 'home',
@@ -607,6 +659,67 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         showLangChangeDialog: null,
         showCustomTypeModal: false,
       });
+    },
+
+    closeActiveDraft: () => {
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      set({
+        caseState: null,
+        draft: null,
+        draftHistory: [],
+        draftHistoryIndex: -1,
+        contacts: [],
+        focusedEvidenceId: null,
+        activeView: 'home',
+        isPlayingTTS: false,
+        currentTTSBlockId: null,
+      });
+    },
+
+    saveCurrentDraft: () => {
+      const state = get();
+      if (!state.draft) return false;
+      saveDocument(state.draft, state.caseState);
+      return true;
+    },
+
+    openSavedDraft: (savedDoc: SavedDocument) => {
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem(
+            SESSION_STORAGE_KEY,
+            JSON.stringify({
+              caseState: savedDoc.caseState || null,
+              draft: savedDoc.draft,
+              contacts: [],
+            })
+          );
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      set({
+        draft: savedDoc.draft,
+        draftHistory: [savedDoc.draft],
+        draftHistoryIndex: 0,
+        caseState: savedDoc.caseState || null,
+        activeView: 'editor',
+      });
+    },
+
+    deleteSavedDraft: (docId: string) => {
+      const updatedDocs = deleteSavedDocument(docId);
+      const state = get();
+      if (state.draft?.caseId === docId) {
+        get().closeActiveDraft();
+      }
+      return updatedDocs;
     },
 
     rehydrate: () => {
@@ -640,7 +753,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         contacts: session.contacts,
         accessCode,
         isHydrated: true,
-        activeView: session.draft ? 'editor' : 'home',
+        activeView: 'home', // Always land on Home Studio on refresh/page load
       });
     },
   };

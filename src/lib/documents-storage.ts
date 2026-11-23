@@ -81,44 +81,52 @@ export function saveDocument(draft: Draft, caseState?: CaseState | null): SavedD
     docs.unshift(savedDoc);
   }
 
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
-  } catch (e) {
-    console.error('Failed to save document to localStorage', e);
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
+    } catch (e) {
+      console.error('Failed to save document to localStorage', e);
+    }
   }
 
   return savedDoc;
 }
 
-export function deleteSavedDocument(id: string): void {
-  try {
-    const docs = getSavedDocuments().filter((d) => d.id !== id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
-  } catch (e) {
-    console.error('Failed to delete document from localStorage', e);
+export function deleteSavedDocument(id: string): SavedDocument[] {
+  const docs = getSavedDocuments().filter((d) => d.id !== id);
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
+    } catch (e) {
+      console.error('Failed to delete document from localStorage', e);
+    }
   }
+  return docs;
 }
 
 export function togglePinDocument(id: string): SavedDocument[] {
-  try {
-    const docs = getSavedDocuments().map((d) => {
-      if (d.id === id) {
-        return { ...d, isPinned: !d.isPinned };
-      }
-      return d;
-    });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
-    return docs;
-  } catch (e) {
-    console.error('Failed to toggle pin document in localStorage', e);
-    return getSavedDocuments();
+  const docs = getSavedDocuments().map((d) => {
+    if (d.id === id) {
+      return { ...d, isPinned: !d.isPinned };
+    }
+    return d;
+  });
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
+    } catch (e) {
+      console.error('Failed to toggle pin document in localStorage', e);
+    }
   }
+  return docs;
 }
 
 export function clearAllSavedDocuments(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch (e) {
-    console.error('Failed to clear saved documents from localStorage', e);
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      console.error('Failed to clear saved documents from localStorage', e);
+    }
   }
 }
