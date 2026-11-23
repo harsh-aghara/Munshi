@@ -28,7 +28,6 @@ import {
   Languages,
   Eye,
   GitCompare,
-  Sparkles,
   ChevronDown,
   Edit3,
 } from 'lucide-react';

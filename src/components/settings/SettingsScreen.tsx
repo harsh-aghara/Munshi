@@ -40,6 +40,7 @@ export const SettingsScreen: React.FC = () => {
     setShowShortcutsModal,
     userProfile,
     setShowProfileModal,
+    resetNewCase,
   } = useMunshiStore();
 
   const [codeInputValue, setCodeInputValue] = useState(accessCode || '');
@@ -57,6 +58,7 @@ export const SettingsScreen: React.FC = () => {
     const confirmed = window.confirm(t('settings.clear_confirm', prefs.uiLang));
     if (confirmed) {
       clearAllSavedDocuments();
+      resetNewCase();
       setDataCleared(true);
       setTimeout(() => setDataCleared(false), 2500);
     }
@@ -207,7 +209,7 @@ export const SettingsScreen: React.FC = () => {
                 options={TONES.map((tone) => ({
                   value: tone.id,
                   label: t(`tone.${tone.id}`, prefs.uiLang) || tone.id,
-                  secondaryLabel: tone.description ? tone.description.split('.')[0] : undefined,
+                  secondaryLabel: tone.guidance ? tone.guidance.split('.')[0] : undefined,
                 }))}
                 title={t('settings.tone', prefs.uiLang)}
                 headerTitle={t('settings.tone', prefs.uiLang)}

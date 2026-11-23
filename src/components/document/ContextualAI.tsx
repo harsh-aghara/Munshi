@@ -8,7 +8,7 @@ import { exportToPdf } from '@/lib/pdf';
 import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import {
-  Sparkles,
+  PenTool,
   Mic,
   Square,
   Send,
@@ -297,7 +297,7 @@ export const ContextualAI: React.FC = () => {
         {feedback && (
           <div className="flex items-center justify-between px-4 py-2 bg-munshi-accent-soft border-b border-munshi-accent/30 text-xs text-munshi-accent-strong">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-munshi-accent" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-munshi-accent" />
               <span className="font-medium">{feedback}</span>
             </div>
             <button
@@ -313,7 +313,7 @@ export const ContextualAI: React.FC = () => {
         {/* Main Refine Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:px-4">
           <div className="flex items-center gap-1.5 text-xs font-bold text-munshi-foreground">
-            <Sparkles className="h-4 w-4 text-munshi-accent" />
+            <PenTool className="h-4 w-4 text-munshi-accent" />
             <span className="font-editorial text-sm">Refine Document:</span>
           </div>
 

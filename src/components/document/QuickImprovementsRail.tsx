@@ -6,7 +6,7 @@ import { MunshiApiClient } from '@/lib/api-client';
 import { globalAudioPlayer } from '@/lib/audio';
 import { t } from '@/lib/i18n';
 import {
-  Sparkles,
+  PenTool,
   ShieldCheck,
   Scissors,
   CheckCheck,
@@ -55,17 +55,36 @@ export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
 
   if (!draft) return null;
 
-  const runQuickImprovement = async (label: string, prompt: string) => {
+  const runQuickImprovement = async (label: string, promptText: string) => {
     try {
       setExecutingLabel(label);
       setLoading(true, `Applying: ${label}...`);
 
-      const result: CommandResult = await MunshiApiClient.command(prompt, draft, caseState || undefined);
+      const result: CommandResult = await MunshiApiClient.executeCommand({
+        text: promptText,
+        draft,
+        case: caseState || undefined,
+      });
 
-      if (result.type === 'draft_edit' && result.draft) {
-        setDraft(result.draft, true);
-      } else if (result.type === 'clarify' && result.question) {
-        alert(result.question);
+      if (result.intent === 'EDIT' && caseState && draft) {
+        const targetLang =
+          prefs.letterLang === 'same'
+            ? caseState.inputLang || 'en-IN'
+            : prefs.letterLang;
+
+        const updatedDraft = await MunshiApiClient.streamDraft(
+          {
+            case: caseState,
+            letterLang: targetLang,
+            tone: prefs.tone || { id: 'formal' },
+            params: caseState.params || {},
+            today: new Date().toISOString().split('T')[0],
+            instruction: result.instruction,
+            currentDraft: draft,
+          },
+          () => {}
+        );
+        setDraft(updatedDraft, true);
       }
     } catch (err: any) {
       setError(err);
@@ -150,7 +169,7 @@ export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
     >
       <div className="flex items-center justify-between pb-2 border-b border-munshi-border">
         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-munshi-muted">
-          <Sparkles className="h-3.5 w-3.5 text-munshi-accent" />
+          <PenTool className="h-3.5 w-3.5 text-munshi-accent" />
           <span>Quick Actions</span>
         </div>
         <div className="flex items-center gap-1">
@@ -218,7 +237,7 @@ export const QuickImprovementsRail: React.FC<QuickImprovementsRailProps> = ({
           className="w-full flex items-center justify-between px-2.5 py-2 text-xs font-medium rounded-xl text-munshi-foreground hover:bg-munshi-accent-soft hover:text-munshi-accent-strong transition-all cursor-pointer disabled:opacity-50 text-left"
         >
           <span className="flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-munshi-accent" />
+            <CheckCheck className="h-3.5 w-3.5 text-munshi-accent" />
             <span>Polite closing</span>
           </span>
           <ChevronRight className="h-3 w-3 opacity-40" />

@@ -21,14 +21,15 @@ import {
   Square,
   Copy,
   Check,
+  Download,
   Printer,
   Send,
   ChevronDown,
   Layers,
-  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { SelectDropdown } from '@/components/ui/SelectDropdown';
 
 interface DocumentToolbarProps {
   showDiff: boolean;
@@ -63,8 +64,6 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
   } = useMunshiStore();
 
   const [copied, setCopied] = useState(false);
-  const [toneDropdownOpen, setToneDropdownOpen] = useState(false);
-  const [langDropdownOpen, setLangDropdownOpen] = useState(false);
 
   if (!draft) return null;
 
@@ -131,7 +130,6 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
 
   // Tone Switcher
   const handleSelectTone = async (toneId: string) => {
-    setToneDropdownOpen(false);
     if (!caseState) {
       setPrefs({ tone: { id: toneId } });
       return;
@@ -233,105 +231,45 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
 
       {/* Center/Right controls: Tone, Language, Read Aloud, Export, Send */}
       <div className="flex items-center gap-2">
-        {/* Tone Selector */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setToneDropdownOpen(!toneDropdownOpen)}
-            className="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
-          >
-            <PenTool className="h-3 w-3 text-munshi-accent" />
-            <span className="capitalize">
-              {prefs.tone && 'id' in prefs.tone ? prefs.tone.id : 'Formal'}
-            </span>
-            <ChevronDown className="h-3 w-3 text-munshi-muted" />
-          </button>
+        {/* Tone Selector (Portal rendered with collision flipping) */}
+        <SelectDropdown
+          value={prefs.tone && 'id' in prefs.tone ? prefs.tone.id : 'formal'}
+          options={availableTones.map((tDef) => ({
+            value: tDef.id,
+            label: t(`tone.${tDef.id}`, prefs.uiLang) || tDef.id,
+          }))}
+          onChange={handleSelectTone}
+          icon={<PenTool className="h-3 w-3 text-munshi-accent" />}
+          title={t('settings.tone', prefs.uiLang) || 'Writing Tone'}
+          headerTitle={t('settings.tone', prefs.uiLang) || 'Writing Tone'}
+          menuClassName="w-48"
+          buttonClassName="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs capitalize"
+        />
 
-          {toneDropdownOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setToneDropdownOpen(false)}
-              />
-              <div className="absolute left-0 sm:right-0 sm:left-auto mt-1.5 w-48 rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100 max-h-60 overflow-y-auto scrollbar-thin">
-                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
-                  {t('settings.tone', prefs.uiLang) || 'Writing Tone'}
-                </div>
-                <div className="space-y-0.5">
-                  {availableTones.map((tDef) => (
-                    <button
-                      key={tDef.id}
-                      type="button"
-                      onClick={() => handleSelectTone(tDef.id)}
-                      className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium capitalize flex items-center justify-between transition-colors cursor-pointer ${
-                        prefs.tone && 'id' in prefs.tone && prefs.tone.id === tDef.id
-                          ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
-                          : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
-                      }`}
-                    >
-                      <span>{t(`tone.${tDef.id}`, prefs.uiLang) || tDef.id}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+        {/* Language Selector (Portal rendered with collision flipping) */}
+        <SelectDropdown
+          value={draft.lang}
+          options={getDocumentLanguages().map((lang) => ({
+            value: lang.code,
+            label: lang.nativeLabel || lang.label,
+            secondaryLabel: lang.label.split(' ')[0],
+          }))}
+          onChange={(code) => setShowLangChangeDialog({ targetLang: code as any })}
+          icon={<Languages className="h-3 w-3 text-munshi-muted" />}
+          title={t('settings.doc_language', prefs.uiLang) || 'Translate Document'}
+          headerTitle={t('settings.doc_language', prefs.uiLang) || 'Translate Document'}
+          menuAlign="right"
+          menuClassName="w-56"
+          buttonClassName="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
+        />
 
-        {/* Language Selector */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setLangDropdownOpen(!langDropdownOpen)}
-            className="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
-          >
-            <Languages className="h-3 w-3 text-munshi-muted" />
-            <span className="uppercase font-mono text-[11px]">{draft.lang}</span>
-            <ChevronDown className="h-3 w-3 text-munshi-muted" />
-          </button>
-
-          {langDropdownOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setLangDropdownOpen(false)}
-              />
-              <div className="absolute right-0 mt-1.5 w-56 max-h-64 overflow-y-auto scrollbar-thin rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100">
-                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
-                  {t('settings.doc_language', prefs.uiLang) || 'Translate Document'}
-                </div>
-                <div className="space-y-0.5">
-                  {getDocumentLanguages().map((lang) => (
-                    <button
-                      key={lang.code}
-                      type="button"
-                      onClick={() => {
-                        setLangDropdownOpen(false);
-                        setShowLangChangeDialog({ targetLang: lang.code as any });
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                        draft.lang === lang.code
-                          ? 'bg-munshi-accent-soft font-semibold text-munshi-accent-strong'
-                          : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
-                      }`}
-                    >
-                      <span>{lang.nativeLabel || lang.label}</span>
-                      <span className="text-[10px] text-munshi-muted">{lang.label.split(' ')[0]}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Read Aloud Button */}
+        {/* Read Aloud Button [Listen] */}
         <button
           type="button"
           onClick={handleToggleReadAloud}
-          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shadow-2xs ${
             isPlayingTTS
-              ? 'border-munshi-accent bg-munshi-accent-soft text-munshi-accent-strong animate-pulse'
+              ? 'border-munshi-accent bg-munshi-accent text-white font-semibold animate-pulse'
               : 'border-munshi-border bg-munshi-surface text-munshi-foreground hover:bg-munshi-surface-subtle'
           }`}
           title="Read document aloud"
@@ -339,39 +277,59 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           {isPlayingTTS ? (
             <>
               <Square className="h-3.5 w-3.5 fill-current" />
-              <span className="hidden sm:inline">Stop</span>
+              <span>Stop</span>
             </>
           ) : (
             <>
               <Volume2 className="h-3.5 w-3.5 text-munshi-muted" />
-              <span className="hidden sm:inline">Listen</span>
+              <span>Listen</span>
             </>
           )}
         </button>
 
-        {/* Copy Button */}
-        <IconButton
-          label="Copy full text"
-          size="sm"
-          variant="secondary"
+        {/* Copy Button [Copy] */}
+        <button
+          type="button"
           onClick={handleCopyText}
+          className="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle px-2.5 py-1 text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
+          title="Copy full text"
         >
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-munshi-success" />
+            <>
+              <Check className="h-3.5 w-3.5 text-munshi-success" />
+              <span>Copied</span>
+            </>
           ) : (
-            <Copy className="h-3.5 w-3.5 text-munshi-muted" />
+            <>
+              <Copy className="h-3.5 w-3.5 text-munshi-muted" />
+              <span>Copy</span>
+            </>
           )}
-        </IconButton>
+        </button>
 
-        {/* PDF Export / Print */}
-        <IconButton
-          label="Export as PDF"
-          size="sm"
-          variant="secondary"
+        {/* Download Button [Download] */}
+        <button
+          type="button"
           onClick={handleExportPdf}
+          className="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle px-2.5 py-1 text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
+          title="Download PDF"
+        >
+          <Download className="h-3.5 w-3.5 text-munshi-muted" />
+          <span>Download</span>
+        </button>
+
+        {/* Print Button [Print] */}
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== 'undefined') window.print();
+          }}
+          className="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle px-2.5 py-1 text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
+          title="Print document"
         >
           <Printer className="h-3.5 w-3.5 text-munshi-muted" />
-        </IconButton>
+          <span>Print</span>
+        </button>
 
         {/* Send / Mail Handoff */}
         <Button
