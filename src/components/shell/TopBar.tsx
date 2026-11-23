@@ -25,6 +25,7 @@ import {
   Moon,
   Split,
   ChevronDown,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -43,6 +44,10 @@ export const TopBar: React.FC = () => {
     redoDraft,
     prefs,
     setPrefs,
+    isLoading,
+    loadingMessage,
+    statusNotification,
+    notifySuccess,
     theme,
     setTheme,
     setShowSendModal,
@@ -68,6 +73,7 @@ export const TopBar: React.FC = () => {
     try {
       await navigator.clipboard.writeText(draft.blocks.map((b) => b.text).join('\n\n'));
       setCopied(true);
+      notifySuccess('Copied to clipboard');
       setTimeout(() => setCopied(false), 2000);
     } catch (e) {
       console.warn('Copy failed', e);
@@ -160,6 +166,31 @@ export const TopBar: React.FC = () => {
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
                 v{draft.version}
               </span>
+              {isLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
+                  title={loadingMessage || 'Working...'}
+                >
+                  <Loader2 className="h-3 w-3 animate-spin text-munshi-accent shrink-0" />
+                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[11px] font-medium">
+                    {loadingMessage || 'Updating...'}
+                  </span>
+                </div>
+              ) : statusNotification ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-success-soft text-munshi-success border border-munshi-success/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
+                  title={statusNotification.message}
+                >
+                  <Check className="h-3 w-3 text-munshi-success shrink-0" />
+                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[11px] font-semibold">
+                    {statusNotification.message}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             {/* Document Metrics */}
