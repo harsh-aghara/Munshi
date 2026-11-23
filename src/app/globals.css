@@ -16,6 +16,8 @@
   --color-munshi-accent-soft: #F3E8E0;
   --color-munshi-accent-strong: #8B4F35;
   --color-munshi-success: #397A59;
+  --color-munshi-success-soft: #EBF5F0;
+  --color-munshi-success-strong: #2A5C43;
   --color-munshi-danger: #B84B43;
 
   /* Typography Families */
@@ -37,6 +39,23 @@
 }
 
 :root {
+  --color-munshi-bg: #F7F6F2;
+  --color-munshi-surface: #FFFFFF;
+  --color-munshi-surface-subtle: #F0EFEA;
+  --color-munshi-foreground: #25231F;
+  --color-munshi-muted: #77736D;
+  --color-munshi-border: #E7E3DC;
+  --color-munshi-border-subtle: #F0ECE4;
+  --color-munshi-primary: #25231F;
+  --color-munshi-primary-foreground: #FFFFFF;
+  --color-munshi-accent: #B66B45;
+  --color-munshi-accent-soft: #F3E8E0;
+  --color-munshi-accent-strong: #8B4F35;
+  --color-munshi-success: #397A59;
+  --color-munshi-success-soft: #EBF5F0;
+  --color-munshi-success-strong: #2A5C43;
+  --color-munshi-danger: #B84B43;
+
   --app-bg: #F7F6F2;
   --app-fg: #25231F;
   --app-surface: #FFFFFF;
@@ -58,6 +77,8 @@ html.dark,
   --color-munshi-accent-soft: #2E221B;
   --color-munshi-accent-strong: #E59068;
   --color-munshi-success: #4E9A72;
+  --color-munshi-success-soft: #1B2B22;
+  --color-munshi-success-strong: #6BB38D;
   --color-munshi-danger: #D66057;
 
   --app-bg: #141413;
@@ -116,6 +137,87 @@ html.dark body {
 
 .shadow-modal {
   box-shadow: 0 20px 48px -12px rgba(37, 35, 31, 0.16), 0 0 1px rgba(37, 35, 31, 0.12);
+}
+
+/* Subtle, high-performance GPU-accelerated dropdown & popover animations */
+@keyframes munshi-dropdown-in-bottom {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes munshi-dropdown-in-top {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dropdown-bottom {
+  animation: munshi-dropdown-in-bottom 120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.animate-dropdown-top {
+  animation: munshi-dropdown-in-top 120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* Language exchange crossover glide animations */
+@keyframes munshi-swap-glide-left {
+  0% {
+    opacity: 0.5;
+    transform: translateX(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes munshi-swap-glide-right {
+  0% {
+    opacity: 0.5;
+    transform: translateX(-10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-swap-glide-left {
+  animation: munshi-swap-glide-left 250ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-swap-glide-right {
+  animation: munshi-swap-glide-right 250ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dropdown-bottom,
+  .animate-dropdown-top,
+  .animate-swap-glide-left,
+  .animate-swap-glide-right {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 /* Print CSS according to PRD FE-18 & Design Spec */
