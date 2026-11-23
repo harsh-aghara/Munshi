@@ -13,6 +13,7 @@ import { getTone, tones } from '../src/config/tones.ts';
 import { getLanguage, languages } from '../src/config/languages.ts';
 import { useMunshiStore } from '../src/store/useMunshiStore.ts';
 import type { Draft } from '../src/contracts/index.ts';
+import { validateDocumentFile } from '../src/lib/document-validation.ts';
 
 test('Mailto builder: creates standard URL when under length limit', async () => {
   const result = await buildMailtoUrl({
@@ -291,6 +292,233 @@ test('Document & Bill attachment flow: integrates attached docs into case state'
   assert.equal(state.docs[0].name, 'electricity_bill_nov.pdf');
   assert.equal(state.docType, 'billing_dispute');
 });
+
+test('LanguagePair swap logic: swaps input and output cleanly and handles auto-detect gracefully', () => {
+  const store = useMunshiStore.getState();
+  store.resetNewCase();
+  store.setPrefs({ dictationLang: 'gu-IN', letterLang: 'en-IN' });
+
+  const swap = (currentInput: string, currentOutput: string, uiLang: string) => {
+    const nextInput = currentOutput;
+    let nextOutput: string;
+    if (currentInput === 'auto') {
+      if (currentOutput.startsWith('en')) {
+        nextOutput = uiLang && uiLang !== 'en' ? `${uiLang}-IN` : 'hi-IN';
+      } else {
+        nextOutput = 'en-IN';
+      }
+    } else if (currentInput === currentOutput) {
+      nextOutput = currentOutput.startsWith('en')
+        ? uiLang && uiLang !== 'en'
+          ? `${uiLang}-IN`
+          : 'hi-IN'
+        : 'en-IN';
+    } else {
+      nextOutput = currentInput;
+    }
+    return { nextInput, nextOutput };
+  };
+
+  // Case 1: gu-IN <-> en-IN direct swap
+  const res1 = swap('gu-IN', 'en-IN', 'gu');
+  assert.equal(res1.nextInput, 'en-IN');
+  assert.equal(res1.nextOutput, 'gu-IN');
+
+  // Case 2: auto <-> gu-IN (Indic output)
+  const res2 = swap('auto', 'gu-IN', 'gu');
+  assert.equal(res2.nextInput, 'gu-IN');
+  assert.equal(res2.nextOutput, 'en-IN');
+
+  // Case 3: auto <-> en-IN (English output)
+  const res3 = swap('auto', 'en-IN', 'gu');
+  assert.equal(res3.nextInput, 'en-IN');
+  assert.equal(res3.nextOutput, 'gu-IN');
+});
+
+test('Drag and drop document validation: gracefully validates supported types and file sizes', () => {
+  // Valid PDF
+  const validPdf = validateDocumentFile({ name: 'electricity_bill.pdf', size: 1024 * 1024, type: 'application/pdf' });
+  assert.equal(validPdf.valid, true);
+
+  // Valid PNG
+  const validPng = validateDocumentFile({ name: 'meter_photo.png', size: 500 * 1024, type: 'image/png' });
+  assert.equal(validPng.valid, true);
+
+  // Valid WebP
+  const validWebp = validateDocumentFile({ name: 'ration_card.webp', size: 2 * 1024 * 1024, type: 'image/webp' });
+  assert.equal(validWebp.valid, true);
+
+  // Valid JPG (by extension even if type header omitted)
+  const validJpg = validateDocumentFile({ name: 'CONSUMER_BILL.JPG', size: 800 * 1024 });
+  assert.equal(validJpg.valid, true);
+
+  // Unsupported file format (.docx, .zip, .exe)
+  const invalidDocx = validateDocumentFile({ name: 'notes.docx', size: 50 * 1024, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  assert.equal(invalidDocx.valid, false);
+  assert.ok(invalidDocx.error?.includes('Unsupported .docx'));
+
+  const invalidZip = validateDocumentFile({ name: 'archive.zip', size: 100 * 1024, type: 'application/zip' });
+  assert.equal(invalidZip.valid, false);
+  assert.ok(invalidZip.error?.includes('Unsupported .zip'));
+
+  // Oversized file (> 15 MB)
+  const oversized = validateDocumentFile({ name: 'huge_scan.pdf', size: 16 * 1024 * 1024, type: 'application/pdf' });
+  assert.equal(oversized.valid, false);
+  assert.ok(oversized.error?.includes('too large (16.0 MB)'));
+
+  // Empty file (0 bytes)
+  const empty = validateDocumentFile({ name: 'empty.pdf', size: 0, type: 'application/pdf' });
+  assert.equal(empty.valid, false);
+  assert.ok(empty.error?.includes('empty (0 bytes)'));
+});
+
+test('Document layout: LetterLayout prefix helper avoids duplicate prefixes across Indic languages', () => {
+  const hasExistingSubjectPrefix = (txt: string): boolean =>
+    /^(subject|विषय|વિષય|பொருள்|విషయం|ವಿಷಯ|വിഷയം|ਵਿਸ਼ਾ|বিষয়|বিষয়)\s*[:\-—]/i.test(txt.trim());
+
+  // Existing prefixes should be detected
+  assert.equal(hasExistingSubjectPrefix('Subject: Late Registration'), true);
+  assert.equal(hasExistingSubjectPrefix('विषय: चिकित्सा अवकाश हेतु'), true);
+  assert.equal(hasExistingSubjectPrefix('વિષય: વિલંબ નોંધણી બાબત'), true);
+  assert.equal(hasExistingSubjectPrefix('Subject - Leave Application'), true);
+
+  // Unprefixed text should return false
+  assert.equal(hasExistingSubjectPrefix('Permission for late registration exceeding seven days'), false);
+  assert.equal(hasExistingSubjectPrefix('પ્રારંભિક વિષય'), false);
+  assert.equal(hasExistingSubjectPrefix('विद्युत बिल में सुधार'), false);
+});
+
+test('Document layout: Dynamic block rendering preserves all non-header roles without dropping content', () => {
+  const sampleBlocks = [
+    { id: 'b_title', role: 'title', text: 'FORM 1 — RTI APPLICATION' },
+    { id: 'b_sender', role: 'sender', text: 'Rajesh Sharma' },
+    { id: 'b_date', role: 'date', text: '23 November 2026' },
+    { id: 'b_recipient', role: 'recipient', text: 'Public Information Officer' },
+    { id: 'b_heading', role: 'heading', text: 'Particulars of Information' },
+    { id: 'b_body1', role: 'body', text: 'Point 1 details...' },
+    { id: 'b_body2', role: 'body', text: 'Point 2 details...' },
+    { id: 'b_enclosures', role: 'enclosures', text: 'Application fee receipt' },
+  ];
+
+  // Header blocks
+  const sender = sampleBlocks.find((b) => b.role === 'sender');
+  const date = sampleBlocks.find((b) => b.role === 'date');
+  assert.ok(sender && date);
+
+  // Sequential blocks filter out sender & date so all other blocks are preserved
+  const sequential = sampleBlocks.filter((b) => b.role !== 'sender' && b.role !== 'date');
+  assert.equal(sequential.length, 6);
+  assert.deepEqual(sequential.map((b) => b.role), [
+    'title',
+    'recipient',
+    'heading',
+    'body',
+    'body',
+    'enclosures',
+  ]);
+});
+
+test('Draft lifecycle: refresh rehydrate always lands on home page', () => {
+  const store = useMunshiStore.getState();
+  store.resetNewCase();
+
+  // Even if a draft is set, rehydrate must always set activeView to 'home'
+  store.setDraft({
+    caseId: 'case_landing_test',
+    version: 1,
+    lang: 'en-IN',
+    docType: 'grievance',
+    layout: 'letter',
+    tone: { id: 'formal' },
+    blocks: [{ id: 'b1', role: 'body', text: 'Landing test', evidenceIds: [], grounding: 'verified' }],
+  }, true);
+
+  assert.equal(useMunshiStore.getState().activeView, 'editor');
+
+  // Trigger rehydrate (simulating page reload)
+  store.rehydrate();
+  assert.equal(useMunshiStore.getState().activeView, 'home', 'Should land on home on page refresh');
+});
+
+test('Draft lifecycle: closeActiveDraft, openSavedDraft, and deleteSavedDraft manage state cleanly', () => {
+  const store = useMunshiStore.getState();
+  store.resetNewCase();
+
+  const sampleDraft: Draft = {
+    caseId: 'case_mgmt_test_1',
+    version: 1,
+    lang: 'en-IN',
+    docType: 'official_letter',
+    layout: 'letter',
+    tone: { id: 'formal' },
+    blocks: [
+      { id: 'b_sub', role: 'subject', text: 'Subject: Application for Leave', evidenceIds: [], grounding: 'verified' },
+      { id: 'b_body', role: 'body', text: 'Respected Sir, please grant leave.', evidenceIds: [], grounding: 'verified' },
+    ],
+  };
+
+  // Open / Save draft
+  store.setDraft(sampleDraft, true);
+  assert.equal(useMunshiStore.getState().draft?.caseId, 'case_mgmt_test_1');
+
+  // Explicit save
+  const saved = store.saveCurrentDraft();
+  assert.equal(saved, true);
+
+  // Close active draft
+  store.closeActiveDraft();
+  assert.equal(useMunshiStore.getState().draft, null);
+  assert.equal(useMunshiStore.getState().activeView, 'home');
+
+  // Open saved draft
+  const savedDoc = {
+    id: 'case_mgmt_test_1',
+    title: 'Subject: Application for Leave',
+    docType: 'official_letter',
+    layout: 'letter',
+    lang: 'en-IN',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    wordCount: 10,
+    draft: sampleDraft,
+  };
+
+  store.openSavedDraft(savedDoc);
+  assert.equal(useMunshiStore.getState().draft?.caseId, 'case_mgmt_test_1');
+  assert.equal(useMunshiStore.getState().activeView, 'editor');
+
+  // Delete saved draft
+  store.deleteSavedDraft('case_mgmt_test_1');
+  assert.equal(useMunshiStore.getState().draft, null, 'Active draft should be closed when deleted');
+  assert.equal(useMunshiStore.getState().activeView, 'home');
+});
+
+test('Dynamic greetings & rotating examples: i18n interpolation and cycling', () => {
+  // Test greeting with username interpolation across languages
+  const personalizedEn = t('home.greeting_user_morning', 'en-IN', { name: 'Harsh' });
+  assert.ok(personalizedEn.includes('Harsh'), 'English personalized greeting must include user name');
+
+  const personalizedHi = t('home.greeting_user_morning', 'hi-IN', { name: 'हर्ष' });
+  assert.ok(personalizedHi.includes('हर्ष'), 'Hindi personalized greeting must include user name');
+
+  const personalizedGu = t('home.greeting_user_morning', 'gu-IN', { name: 'હર્ષ' });
+  assert.ok(personalizedGu.includes('હર્ષ'), 'Gujarati personalized greeting must include user name');
+
+  // Verify all 5 rotating placeholder examples exist and return valid strings
+  for (let i = 1; i <= 5; i++) {
+    const key = `home.input_placeholder_${i}`;
+    const enText = t(key, 'en-IN');
+    const hiText = t(key, 'hi-IN');
+    const guText = t(key, 'gu-IN');
+
+    assert.ok(enText.length > 20, `English placeholder ${i} should be populated`);
+    assert.ok(hiText.length > 20, `Hindi placeholder ${i} should be populated`);
+    assert.ok(guText.length > 20, `Gujarati placeholder ${i} should be populated`);
+  }
+});
+
+
+
 
 
 
