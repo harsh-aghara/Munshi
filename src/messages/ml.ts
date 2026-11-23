@@ -140,7 +140,7 @@ const mlMessages: Record<string, string> = {
   "settings.clear_data_desc": "സൂക്ഷിച്ച രേഖകൾ മായ്‌ച്ച് റീസെറ്റ് ചെയ്യുക.",
   "settings.clear_data_btn": "എല്ലാം റീസെറ്റ് ചെയ്യുക",
   "settings.clear_confirm": "നിങ്ങൾ ഉറപ്പാണോ? ഇത് സേവ് ചെയ്ത എല്ലാ രേഖകളും മായ്ക്കും.",
-  "settings.about_title": "മുൻഷി സ്റ്റുഡിയോ — ബഹുഭാഷാ രചനാ സ്റ്റുഡിയോ",
+  "settings.about_title": "മുൻഷി സ്റ്റുഡിയോ · ബഹുഭാഷാ രചനാ സ്റ്റുഡിയോ",
   "settings.about_desc": "ഔദ്യോഗിക കത്തുകളും രേഖകളും അനായാസം തയ്യാറാക്കാൻ സഹായിക്കുന്നു.",
 
   "home.hero_title": "നിങ്ങളുടെ രേഖ തയ്യാറാക്കൂ.",

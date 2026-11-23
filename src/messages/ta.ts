@@ -140,7 +140,7 @@ const taMessages: Record<string, string> = {
   "settings.clear_data_desc": "சேமிக்கப்பட்ட ஆவணங்களை நீக்கி மீட்டமைக்கவும்.",
   "settings.clear_data_btn": "அனைத்துத் தரவையும் மீட்டமை",
   "settings.clear_confirm": "உறுதியாகவா? இது சேமிக்கப்பட்ட அனைத்து ஆவணங்களையும் நீக்கும்.",
-  "settings.about_title": "முன்ஷி ஸ்டுடியோ — பன்மொழி எழுத்துக்கூடம்",
+  "settings.about_title": "முன்ஷி ஸ்டுடியோ · பன்மொழி எழுத்துக்கூடம்",
   "settings.about_desc": "இந்திய மொழிகளில் அலுவலகக் கடிதங்கள் மற்றும் மனுக்கள் தயாரிக்க உதவுகிறது.",
 
   "home.hero_title": "உங்கள் ஆவணத்தை உருவாக்குங்கள்.",

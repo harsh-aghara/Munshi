@@ -140,7 +140,7 @@ const mrMessages: Record<string, string> = {
   "settings.clear_data_desc": "सर्व जतन केलेले मसुदे हटवा आणि रीसेट करा.",
   "settings.clear_data_btn": "सर्व डेटा रीसेट करा",
   "settings.clear_confirm": "खात्री आहे का? यामुळे सर्व सेव्ह केलेले दस्तऐवज डिलीट होतील.",
-  "settings.about_title": "मुन्शी स्टुडिओ — बहुभाषिक लेखन स्टुडिओ",
+  "settings.about_title": "मुन्शी स्टुडिओ · बहुभाषिक लेखन स्टुडिओ",
   "settings.about_desc": "भारतीय भाषांमध्ये अधिकृत पत्रे आणि तक्रार अर्ज लिहिण्यासाठी समर्पित.",
 
   "home.hero_title": "तुमचा दस्तऐवज तयार करा.",

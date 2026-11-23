@@ -140,7 +140,7 @@ const knMessages: Record<string, string> = {
   "settings.clear_data_desc": "ಉಳಿಸಿದ ದಾಖಲೆಗಳನ್ನು ಅಳಿಸಿ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ಮರುಹೊಂದಿಸಿ.",
   "settings.clear_data_btn": "ಎಲ್ಲಾ ಡೇಟಾ ಮರುಹೊಂದಿಸಿ",
   "settings.clear_confirm": "ಖಚಿತವೇ? ಇದು ನಿಮ್ಮ ಎಲ್ಲಾ ಉಳಿಸಿದ ದಾಖಲೆಗಳನ್ನು ಅಳಿಸುತ್ತದೆ.",
-  "settings.about_title": "ಮುನ್ಷಿ ಸ್ಟುಡಿಯೋ — ಬಹುಭಾಷಾ ಬರವಣಿಗೆ ಸ್ಟುಡಿಯೋ",
+  "settings.about_title": "ಮುನ್ಷಿ ಸ್ಟುಡಿಯೋ · ಬಹುಭಾಷಾ ಬರವಣಿಗೆ ಸ್ಟುಡಿಯೋ",
   "settings.about_desc": "ಭಾರತೀಯ ಭಾಷೆಗಳಲ್ಲಿ ಅಧಿಕೃತ ಪತ್ರಗಳು ಮತ್ತು ಅರ್ಜಿಗಳನ್ನು ರಚಿಸಲು ವಿನ್ಯಾಸಗೊಳಿಸಲಾಗಿದೆ.",
 
   "home.hero_title": "ನಿಮ್ಮ ದಾಖಲೆಯನ್ನು ರೂಪಿಸಿ.",

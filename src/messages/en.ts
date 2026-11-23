@@ -265,11 +265,11 @@ const enMessages: Record<string, string> = {
   "settings.clear_data_desc": "Clear all saved drafts and reset application preferences.",
   "settings.clear_data_btn": "Reset All Local Data",
   "settings.clear_confirm": "Are you sure? This will delete all saved drafts from your browser storage.",
-  "settings.about_title": "Munshi Studio — Multilingual Writing Studio",
+  "settings.about_title": "Munshi Studio · Multilingual Writing Studio",
   "settings.about_desc": "Designed for thoughtful Indian language writing, official grievances, and formal correspondence.",
 
-  "home.hero_title": "Craft your document.",
-  "home.hero_subtitle": "Speak or write in any Indian language. Munshi structures facts and drafts the document.",
+  "home.hero_title": "What are you drafting today?",
+  "home.hero_subtitle": "Speak or write in any Indian language. Munshi helps format and polish the letter.",
   "home.speak_btn": "Speak",
   "home.listening": "Listening...",
   "home.stop": "Stop",
@@ -282,7 +282,38 @@ const enMessages: Record<string, string> = {
   "home.step_extracting": "Extracting key details & facts...",
   "home.step_structuring": "Structuring document...",
   "home.step_drafting": "Generating formal draft...",
-  "home.input_placeholder": "e.g., 'My electricity bill suddenly surged to ₹14,000 last month. I want to file a formal complaint letter to the Executive Engineer for meter inspection and bill revision...'",
+  "home.input_placeholder": "My electricity bill jumped from ₹2,100 to ₹14,000 this month. I need to file a formal complaint to the Executive Engineer for meter inspection and bill revision.",
+
+  // Dynamic greetings - General
+  "home.greeting_1": "What are you drafting today?",
+  "home.greeting_2": "Put your thoughts into words.",
+  "home.greeting_3": "Start a new document.",
+  "home.greeting_4": "Clear your desk.",
+  "home.greeting_5": "What letter do you need today?",
+  "home.greeting_6": "Speak your mind. We will handle the paperwork.",
+  "home.greeting_7": "Draft your letter or application.",
+
+  // Dynamic greetings - Personalized with {name}
+  "home.greeting_user_morning": "Good morning, {name}. What shall we write today?",
+  "home.greeting_user_afternoon": "Good afternoon, {name}. What are you drafting today?",
+  "home.greeting_user_evening": "Good evening, {name}. What letter do you need tonight?",
+  "home.greeting_user_welcome": "Welcome back, {name}. What are we drafting?",
+  "home.greeting_user_thoughts": "Hello, {name}. Tell us what you need to write.",
+  "home.greeting_user_ready": "Ready when you are, {name}.",
+
+  // Creative paired subtitles
+  "home.subtitle_1": "Speak or write in any Indian language. Munshi helps format and polish the letter.",
+  "home.subtitle_2": "Describe your situation in simple words. We will structure it with proper dates, addresses, and tone.",
+  "home.subtitle_3": "For official grievances, RTI requests, college applications, and routine paperwork.",
+  "home.subtitle_4": "No formal jargon needed. Just tell your story and get a ready-to-send letter.",
+
+  // Rotating examples for composer placeholder
+  "home.input_placeholder_1": "My electricity bill jumped from ₹2,100 to ₹14,000 this month. I need to file a formal complaint to the Executive Engineer for meter inspection and bill revision.",
+  "home.input_placeholder_2": "I was admitted to the hospital with dengue from Nov 14 to 20. Need a formal medical leave letter to the College Dean with doctor certificates attached.",
+  "home.input_placeholder_3": "Need to file an RTI with the Municipal Corporation asking for tender allocation, approved budget, and completion deadline for the Sector 4 road repair.",
+  "home.input_placeholder_4": "An unauthorized UPI debit of ₹9,250 happened on my savings account yesterday. Need an urgent dispute letter to the Branch Manager to freeze and reverse it.",
+  "home.input_placeholder_5": "Vacated my rented flat 30 days ago, but the landlord has not returned my security deposit of ₹45,000. Need a formal notice demanding immediate refund.",
+
   "consultation.answer_placeholder": "Type your answer in your preferred language..."
 };
 export default enMessages;

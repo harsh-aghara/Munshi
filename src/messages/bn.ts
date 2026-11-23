@@ -140,7 +140,7 @@ const bnMessages: Record<string, string> = {
   "settings.clear_data_desc": "সব সংরক্ষিত খসড়া মুছুন এবং পছন্দগুলি পুনরায় সেট করুন।",
   "settings.clear_data_btn": "সব ডেটা রিসেট করুন",
   "settings.clear_confirm": "আপনি কি নিশ্চিত? এটি আপনার সব সংরক্ষিত নথি মুছে ফেলবে।",
-  "settings.about_title": "মুন্সী স্টুডিও — বহুভাষিক লেখনী স্টুডিও",
+  "settings.about_title": "মুন্সী স্টুডিও · বহুভাষিক লেখনী স্টুডিও",
   "settings.about_desc": "ভারতীয় ভাষায় অফিসিয়াল চিঠি ও নথিপত্র তৈরির বিশ্বস্ত সহকারী।",
 
   "home.hero_title": "আপনার নথি তৈরি করুন।",

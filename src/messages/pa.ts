@@ -140,7 +140,7 @@ const paMessages: Record<string, string> = {
   "settings.clear_data_desc": "ਸਾਰੇ ਸੁਰੱਖਿਅਤ ਡਰਾਫਟ ਮਿਟਾਓ ਅਤੇ ਰੀਸੈੱਟ ਕਰੋ।",
   "settings.clear_data_btn": "ਸਾਰਾ ਡਾਟਾ ਰੀਸੈੱਟ ਕਰੋ",
   "settings.clear_confirm": "ਕੀ ਤੁਸੀਂ ਯਕੀਨੀ ਹੋ? ਇਹ ਤੁਹਾਡੇ ਸਾਰੇ ਸੁਰੱਖਿਅਤ ਦਸਤਾਵੇਜ਼ ਮਿਟਾ ਦੇਵੇਗਾ।",
-  "settings.about_title": "ਮੁਨਸ਼ੀ ਸਟੂਡੀਓ — ਬਹੁਭਾਸ਼ਾਈ ਲਿਖਤ ਸਟੂਡੀਓ",
+  "settings.about_title": "ਮੁਨਸ਼ੀ ਸਟੂਡੀਓ · ਬਹੁਭਾਸ਼ਾਈ ਲਿਖਤ ਸਟੂਡੀਓ",
   "settings.about_desc": "ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਰਸਮੀ ਚਿੱਠੀਆਂ ਅਤੇ ਦਸਤਾਵੇਜ਼ ਲਿਖਣ ਲਈ ਸਮਰਪਿਤ।",
 
   "home.hero_title": "ਆਪਣਾ ਦਸਤਾਵੇਜ਼ ਤਿਆਰ ਕਰੋ।",

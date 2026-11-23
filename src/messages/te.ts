@@ -140,7 +140,7 @@ const teMessages: Record<string, string> = {
   "settings.clear_data_desc": "భద్రపరిచిన పత్రాలను తొలగించి రీసెట్ చేయండి.",
   "settings.clear_data_btn": "మొత్తం రీసెట్ చేయండి",
   "settings.clear_confirm": "ఖచ్చితంగానా? ఇది మీ భద్రపరిచిన పత్రాలన్నింటినీ తొలగిస్తుంది.",
-  "settings.about_title": "మున్షీ స్టూడియో — బహుభాషా రచన స్టూడియో",
+  "settings.about_title": "మున్షీ స్టూడియో · బహుభాషా రచన స్టూడియో",
   "settings.about_desc": "భారతీయ భాషలలో అధికారిక లేఖలు మరియు దరఖాస్తులను సులభంగా రాయడానికి రూపొందించబడింది.",
 
   "home.hero_title": "మీ పత్రాన్ని రూపొందించండి.",

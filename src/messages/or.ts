@@ -140,7 +140,7 @@ const orMessages: Record<string, string> = {
   "settings.clear_data_desc": "ସମସ୍ତ ସାଇତା ଦଲିଲ ହଟାନ୍ତୁ ଏବଂ ସେଟିଙ୍ଗ୍ସ ପୁନଃ ସେଟ୍ କରନ୍ତୁ।",
   "settings.clear_data_btn": "ସବୁ ଡାଟା ରିସେଟ୍ କରନ୍ତୁ",
   "settings.clear_confirm": "ଆପଣ ନିଶ୍ଚିତ କି? ଏହା ଆପଣଙ୍କର ସମସ୍ତ ସାଇତା ଦଲିଲ ହଟାଇଦେବ।",
-  "settings.about_title": "ମୁନ୍ସୀ ଷ୍ଟୁଡିଓ — ବହୁଭାଷୀ ଲେଖା ଷ୍ଟୁଡିଓ",
+  "settings.about_title": "ମୁନ୍ସୀ ଷ୍ଟୁଡିଓ · ବହୁଭାଷୀ ଲେଖା ଷ୍ଟୁଡିଓ",
   "settings.about_desc": "ଭାରତୀୟ ଭାଷାରେ ସରକାରୀ ଚିଠିପତ୍ର ଲେଖିବା ପାଇଁ ଏକ ସହଜ ମାଧ୍ୟମ।",
 
   "home.hero_title": "ଆପଣଙ୍କ ଦଲିଲ ପ୍ରସ୍ତୁତ କରନ୍ତୁ।",
