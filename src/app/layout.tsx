@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Munshi (मुंशी) — Multilingual Writing Assistant',
+  title: 'Munshi (मुंशी) · Multilingual Writing Studio',
   description:
     'Boliye, dikhaiye, likhiye. Speak it, show it, write it. Real writing assistant for official letters, emails, grievances, and creative writing.',
 };

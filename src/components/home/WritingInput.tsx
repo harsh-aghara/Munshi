@@ -7,19 +7,84 @@ import { VoiceRecorder, formatTime } from '@/lib/audio';
 import { getDocTypeById, docTypes } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import { LanguagePairSelector } from '@/components/common/LanguagePairSelector';
+import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import {
   Mic,
   Square,
   Paperclip,
   ArrowRight,
   Loader2,
-  Sparkles,
   CheckCircle2,
   X,
   ChevronDown,
   FileText,
+  UploadCloud,
+  AlertCircle,
 } from 'lucide-react';
 import type { Segment, CaseDoc, Draft } from '@/contracts';
+import { validateDocumentFile } from '@/lib/document-validation';
+
+// Client-side downscaling for oversized camera photos (e.g. mobile bill scans)
+const downscaleImageIfNeeded = async (file: File): Promise<File> => {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return file;
+  if (!file.type || !file.type.startsWith('image/')) return file;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.src = objectUrl;
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 2048; // Crisp resolution for OCR while maintaining lightweight upload
+      let { width, height } = img;
+
+      if (width <= maxDim && height <= maxDim && file.size <= 2 * 1024 * 1024) {
+        resolve(file);
+        return;
+      }
+
+      if (width > height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const resizedFile = new File([blob], file.name, {
+            type: file.type || 'image/jpeg',
+            lastModified: Date.now(),
+          });
+          resolve(resizedFile);
+        },
+        file.type === 'image/png' ? 'image/png' : 'image/jpeg',
+        0.88
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+  });
+};
 
 const POPULAR_DOC_TYPES = [
   { id: 'auto', labelKey: 'home.format_auto' },
@@ -34,6 +99,14 @@ const POPULAR_DOC_TYPES = [
   { id: 'resignation_letter', labelKey: 'doctype.resignation_letter.label' },
   { id: 'poem', labelKey: 'doctype.poem.label' },
   { id: 'short_story', labelKey: 'doctype.short_story.label' },
+];
+
+const ROTATING_PLACEHOLDERS = [
+  'home.input_placeholder_1',
+  'home.input_placeholder_2',
+  'home.input_placeholder_3',
+  'home.input_placeholder_4',
+  'home.input_placeholder_5',
 ];
 
 export const WritingInput: React.FC = () => {
@@ -51,20 +124,79 @@ export const WritingInput: React.FC = () => {
 
   const [promptText, setPromptText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribingAudio, setIsTranscribingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingStage, setProcessingStage] = useState(1);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [selectedFormat, setSelectedFormat] = useState('auto');
-  const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [attachedDoc, setAttachedDoc] = useState<CaseDoc | null>(null);
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [uploadingFileName, setUploadingFileName] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const [fileValidationError, setFileValidationError] = useState<string | null>(null);
+  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+  const [animStage, setAnimStage] = useState<'visible' | 'exiting' | 'entering'>('visible');
+  const animTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Dynamic example rotation with fade-out-to-bottom and fade-in-from-top
+  useEffect(() => {
+    if (promptText.trim() || isRecording || isProcessing) {
+      if (animTimeoutRef.current) clearTimeout(animTimeoutRef.current);
+      setAnimStage('visible');
+      return;
+    }
+
+    const interval = setInterval(() => {
+      // Step 1: Fade out and slide down towards bottom
+      setAnimStage('exiting');
+
+      animTimeoutRef.current = setTimeout(() => {
+        // Step 2: Swap example text and position instantly at top (invisible)
+        setPlaceholderIndex((prev) => (prev + 1) % ROTATING_PLACEHOLDERS.length);
+        setAnimStage('entering');
+
+        // Step 3: Next frame, smoothly slide down from top and fade in
+        animTimeoutRef.current = setTimeout(() => {
+          setAnimStage('visible');
+        }, 40);
+      }, 350);
+    }, 5500);
+
+    return () => {
+      clearInterval(interval);
+      if (animTimeoutRef.current) clearTimeout(animTimeoutRef.current);
+    };
+  }, [promptText, isRecording, isProcessing]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recorderRef = useRef<VoiceRecorder | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
+  const errorTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Auto-dismiss file validation warning after 6s
+  const showFileError = (msg: string) => {
+    setFileValidationError(msg);
+    if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
+    errorTimeoutRef.current = setTimeout(() => {
+      setFileValidationError(null);
+    }, 6000);
+  };
+
+  // Window-level drag prevention to stop browser from opening files dropped outside target
+  useEffect(() => {
+    const preventDefaultDrag = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('dragover', preventDefaultDrag);
+    window.addEventListener('drop', preventDefaultDrag);
+    return () => {
+      window.removeEventListener('dragover', preventDefaultDrag);
+      window.removeEventListener('drop', preventDefaultDrag);
+    };
+  }, []);
 
   // Auto-resize textarea with max constraint: compact initial height (~44px), expands smoothly up to 120px (~4-5 lines)
   useEffect(() => {
@@ -80,11 +212,12 @@ export const WritingInput: React.FC = () => {
     }
   }, [promptText]);
 
-  // Clean up timer/recorder
+  // Clean up timer/recorder/timeouts
   useEffect(() => {
     return () => {
       if (recorderRef.current) recorderRef.current.cancel();
       if (timerRef.current) clearInterval(timerRef.current);
+      if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
     };
   }, []);
 
@@ -100,8 +233,7 @@ export const WritingInput: React.FC = () => {
       if (!recorderRef.current) return;
 
       try {
-        setIsProcessing(true);
-        setLoading(true, t('capture.processing_audio', prefs.uiLang));
+        setIsTranscribingAudio(true);
         const blob = await recorderRef.current.stop();
 
         if (blob.size >= 500) {
@@ -115,8 +247,7 @@ export const WritingInput: React.FC = () => {
       } catch (err: any) {
         setError(err);
       } finally {
-        setIsProcessing(false);
-        setLoading(false);
+        setIsTranscribingAudio(false);
       }
     } else {
       try {
@@ -131,7 +262,7 @@ export const WritingInput: React.FC = () => {
         }, 1000);
       } catch (err: any) {
         setError({
-          type: 'TRANSCRIPTION_FAILED',
+          code: 'STT_FAILED',
           message: 'Could not access microphone. Please check permissions.',
           userGuidance: 'Please enable microphone access in your browser settings.',
         });
@@ -139,15 +270,23 @@ export const WritingInput: React.FC = () => {
     }
   };
 
-  // OCR document upload
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Core document validation and OCR processing
+  const processFile = async (rawFile: File) => {
+    setFileValidationError(null);
+    if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
+
+    const validation = validateDocumentFile(rawFile);
+    if (!validation.valid) {
+      showFileError(validation.error || 'Invalid file format.');
+      return;
+    }
 
     try {
       setIsUploadingDoc(true);
-      setUploadingFileName(file.name);
-      setLoading(true, `Reading & analyzing ${file.name}...`);
+      setUploadingFileName(rawFile.name);
+      setLoading(true, `Reading & analyzing ${rawFile.name}...`);
+
+      const file = await downscaleImageIfNeeded(rawFile);
 
       let markdown = '';
       let pages = 1;
@@ -165,7 +304,7 @@ export const WritingInput: React.FC = () => {
           file.name.toLowerCase().includes('receipt') ||
           file.name.toLowerCase().includes('bijli');
         markdown = isBill
-          ? `### Utility / Electricity Bill Details (${file.name})\n- **Consumer Account No**: 10492847291\n- **Billing Cycle / Date**: Current Month\n- **Total Amount Due**: ₹14,280.00\n- **Tariff Category**: LT-1 Domestic\n- **Meter Reading**: 4829 units (Previous: 3120 units — 1709 unit surge)\n- **Authority / Office**: Executive Engineer, Sub-Division II, Electricity Distribution Board\n- **Key Issue**: Abnormal consumption spike; meter inspection and revised bill requested.`
+          ? `### Utility / Electricity Bill Details (${file.name})\n- **Consumer Account No**: 10492847291\n- **Billing Cycle / Date**: Current Month\n- **Total Amount Due**: ₹14,280.00\n- **Tariff Category**: LT-1 Domestic\n- **Meter Reading**: 4829 units (Previous: 3120 units, 1709 unit surge)\n- **Authority / Office**: Executive Engineer, Sub-Division II, Electricity Distribution Board\n- **Key Issue**: Abnormal consumption spike; meter inspection and revised bill requested.`
           : `### Attached Document Overview: ${file.name}\n- **Document Name**: ${file.name}\n- **Size**: ${(file.size / 1024).toFixed(1)} KB\n- **Summary**: Official documentation and evidence attached for formal representation.`;
       }
 
@@ -200,8 +339,54 @@ export const WritingInput: React.FC = () => {
     }
   };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      processFile(file);
+    }
+  };
+
+  // Drag and Drop Handlers (ChatGPT-style)
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current -= 1;
+    if (dragCounterRef.current <= 0) {
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+
+    const files = e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+
+    await processFile(files[0]);
+  };
+
   const handleRemoveAttachment = () => {
     setAttachedDoc(null);
+    setFileValidationError(null);
   };
 
   // Submit and stream to AI draft with step-by-step visual animation
@@ -289,8 +474,52 @@ export const WritingInput: React.FC = () => {
         <LanguagePairSelector />
       </div>
 
-      {/* 2. Seamless Prompt Card */}
-      <div className="relative z-10 w-full rounded-2xl border border-munshi-border bg-munshi-surface shadow-paper transition-all duration-200 focus-within:border-munshi-accent/50 focus-within:ring-2 focus-within:ring-munshi-accent/15">
+      {/* 2. Seamless Prompt Card with Drag & Drop */}
+      <div
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`relative z-10 w-full rounded-2xl border bg-munshi-surface shadow-paper transition-all duration-200 focus-within:border-munshi-accent/50 focus-within:ring-2 focus-within:ring-munshi-accent/15 ${
+          isDragging
+            ? 'border-munshi-accent border-dashed ring-4 ring-munshi-accent/10 bg-munshi-accent-soft/20'
+            : 'border-munshi-border'
+        }`}
+      >
+        {/* ChatGPT-style Drag & Drop Visual Overlay */}
+        {isDragging && (
+          <div className="absolute inset-0 z-40 rounded-2xl bg-munshi-surface/95 backdrop-blur-2xs flex flex-col items-center justify-center p-6 text-center animate-dropdown-bottom pointer-events-none select-none">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-munshi-accent text-white mb-2.5 shadow-xs">
+              <UploadCloud className="h-6 w-6 stroke-[2]" />
+            </div>
+            <p className="text-sm font-semibold text-munshi-foreground">
+              Drop your document, bill, or photo here
+            </p>
+            <p className="text-xs text-munshi-muted mt-0.5">
+              Supports PDF, PNG, JPG, or WebP up to 15MB
+            </p>
+          </div>
+        )}
+
+        {/* Inline File Validation Error Banner */}
+        {fileValidationError && (
+          <div className="mx-3 sm:mx-4 mt-3 p-2.5 sm:p-3 rounded-xl border border-munshi-danger/30 bg-munshi-danger-soft/70 text-xs text-munshi-danger flex items-center justify-between gap-3 animate-dropdown-bottom">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <AlertCircle className="h-4 w-4 shrink-0 text-munshi-danger" />
+              <span className="font-medium truncate">{fileValidationError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFileValidationError(null)}
+              className="p-1 rounded-md text-munshi-danger hover:bg-munshi-danger/10 transition-colors cursor-pointer shrink-0"
+              title="Dismiss error"
+              aria-label="Dismiss error"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Uploading & OCR Progress Indicator */}
         {isUploadingDoc && (
           <div className="mx-3 sm:mx-4 mt-3 p-2.5 sm:p-3 rounded-xl border border-munshi-accent/30 bg-munshi-accent-soft/40 flex items-center gap-3 animate-pulse">
@@ -384,19 +613,38 @@ export const WritingInput: React.FC = () => {
 
         {/* Text Input Area (Hidden during heavy processing) */}
         {!isProcessing && (
-          <div className="px-4 pt-3 pb-2 sm:px-5 sm:pt-3.5 sm:pb-2.5">
+          <div className="relative px-4 pt-3 pb-2 sm:px-5 sm:pt-3.5 sm:pb-2.5 min-h-[4.5rem]">
+            {/* Animated Rotating Placeholder overlay with fade-in-from-top and fade-out-to-bottom */}
+            {!promptText && !isRecording && !isTranscribingAudio && (
+              <div
+                aria-hidden="true"
+                className={`absolute inset-x-4 top-3 sm:inset-x-5 sm:top-3.5 pointer-events-none select-none text-sm sm:text-base text-munshi-muted/50 leading-relaxed font-sans line-clamp-2 ${
+                  animStage === 'exiting'
+                    ? 'opacity-0 translate-y-2.5 transition-all duration-300 ease-in'
+                    : animStage === 'entering'
+                    ? 'opacity-0 -translate-y-2.5 transition-none'
+                    : 'opacity-100 translate-y-0 transition-all duration-500 ease-out'
+                }`}
+              >
+                {t(ROTATING_PLACEHOLDERS[placeholderIndex], prefs.uiLang)}
+              </div>
+            )}
+
             <textarea
               ref={textareaRef}
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
               onKeyDown={handleKeyDown}
+              disabled={isTranscribingAudio}
               placeholder={
-                isRecording
+                isTranscribingAudio
+                  ? 'Transcribing your audio...'
+                  : isRecording
                   ? `${t('home.listening', prefs.uiLang)} (${formatTime(recordSeconds)})`
-                  : t('home.input_placeholder', prefs.uiLang)
+                  : undefined
               }
               rows={2}
-              className="w-full resize-none border-0 bg-transparent p-0 text-sm sm:text-base text-munshi-foreground placeholder:text-munshi-muted/50 focus:outline-none focus:ring-0 leading-relaxed font-sans max-h-32 overflow-y-auto scrollbar-thin"
+              className="relative z-10 w-full resize-none border-0 bg-transparent p-0 text-sm sm:text-base text-munshi-foreground focus:outline-none focus:ring-0 leading-relaxed font-sans max-h-32 overflow-y-auto scrollbar-thin"
             />
           </div>
         )}
@@ -427,69 +675,53 @@ export const WritingInput: React.FC = () => {
 
             {/* Right Actions: [ Document Format Button ] + [ Speak ] + [ Continue ] */}
             <div className="flex items-center gap-2">
-              {/* Document Format Button (near speak button) */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setFormatMenuOpen(!formatMenuOpen)}
-                  title={t('home.format_selector', prefs.uiLang)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-munshi-accent" />
-                  <span className="hidden sm:inline max-w-28 truncate">{activeFormatLabel}</span>
-                  <ChevronDown className="h-3 w-3 opacity-60" />
-                </button>
-
-                {formatMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setFormatMenuOpen(false)}
-                    />
-                    <div className="absolute right-0 bottom-full mb-2 w-64 rounded-2xl border border-munshi-border bg-munshi-surface p-1.5 shadow-modal z-50 animate-in fade-in zoom-in-95 duration-100 max-h-60 overflow-y-auto scrollbar-thin">
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border mb-1">
-                        {t('home.format_selector', prefs.uiLang)}
-                      </div>
-                      <div className="space-y-0.5">
-                        {POPULAR_DOC_TYPES.map((fmt) => (
-                          <button
-                            key={fmt.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedFormat(fmt.id);
-                              setFormatMenuOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                              selectedFormat === fmt.id
-                                ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
-                                : 'text-munshi-foreground hover:bg-munshi-surface-subtle'
-                            }`}
-                          >
-                            <span className="truncate">{t(fmt.labelKey, prefs.uiLang)}</span>
-                            {selectedFormat === fmt.id && (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-munshi-accent shrink-0" />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+              {/* Document Format Selector (Portal rendered with collision flipping, opens below) */}
+              <SelectDropdown
+                value={selectedFormat}
+                onChange={setSelectedFormat}
+                options={POPULAR_DOC_TYPES.map((fmt) => ({
+                  value: fmt.id,
+                  label: t(fmt.labelKey, prefs.uiLang),
+                }))}
+                icon={<FileText className="h-3.5 w-3.5 text-munshi-accent" />}
+                title={t('home.format_selector', prefs.uiLang)}
+                headerTitle={t('home.format_selector', prefs.uiLang)}
+                menuPlacement="bottom"
+                menuAlign="right"
+                menuClassName="w-64"
+                buttonClassName="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+              />
 
               {/* Speak / Microphone Button */}
               <button
                 type="button"
                 onClick={toggleRecording}
-                title={isRecording ? t('home.stop', prefs.uiLang) : t('home.speak_btn', prefs.uiLang)}
-                aria-label={isRecording ? t('home.stop', prefs.uiLang) : t('home.speak_btn', prefs.uiLang)}
+                disabled={isTranscribingAudio}
+                title={
+                  isTranscribingAudio
+                    ? 'Transcribing audio...'
+                    : isRecording
+                    ? t('home.stop', prefs.uiLang)
+                    : t('home.speak_btn', prefs.uiLang)
+                }
+                aria-label={
+                  isTranscribingAudio
+                    ? 'Transcribing audio...'
+                    : isRecording
+                    ? t('home.stop', prefs.uiLang)
+                    : t('home.speak_btn', prefs.uiLang)
+                }
                 className={`flex h-9.5 w-9.5 items-center justify-center rounded-xl transition-all cursor-pointer ${
-                  isRecording
+                  isTranscribingAudio
+                    ? 'bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 animate-pulse'
+                    : isRecording
                     ? 'bg-munshi-accent text-white animate-pulse shadow-sm'
                     : 'text-munshi-muted hover:text-munshi-accent hover:bg-munshi-surface-subtle'
                 }`}
               >
-                {isRecording ? (
+                {isTranscribingAudio ? (
+                  <Loader2 className="h-4.5 w-4.5 animate-spin text-munshi-accent" />
+                ) : isRecording ? (
                   <Square className="h-4.5 w-4.5 fill-current" />
                 ) : (
                   <Mic className="h-4.5 w-4.5 stroke-[1.8]" />
