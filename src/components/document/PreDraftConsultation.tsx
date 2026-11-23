@@ -8,7 +8,6 @@ import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { t } from '@/lib/i18n';
 import {
-  Sparkles,
   HelpCircle,
   Volume2,
   Square,
@@ -21,6 +20,7 @@ import {
   ShieldCheck,
   ChevronRight,
   SkipForward,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { MissingFact, CaseState, Draft } from '@/contracts';
@@ -44,6 +44,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [isPlayingAudioKey, setIsPlayingAudioKey] = useState<string | null>(null);
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [transcribingKey, setTranscribingKey] = useState<string | null>(null);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isDrafting, setIsDrafting] = useState(false);
   const [additionalNote, setAdditionalNote] = useState('');
@@ -120,7 +121,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 
     try {
       setRecordingKey(null);
-      setLoading(true, t('capture.processing_audio', prefs.uiLang));
+      setTranscribingKey(key);
       const blob = await recorderRef.current.stop();
 
       const lang = prefs.dictationLang || 'auto';
@@ -128,15 +129,19 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 
       const transcribed = segments.map((s) => s.text).join(' ').trim();
       if (transcribed) {
-        setAnswers((prev) => ({
-          ...prev,
-          [key]: prev[key] ? `${prev[key]} ${transcribed}` : transcribed,
-        }));
+        if (key === '__additional_note__') {
+          setAdditionalNote((prev) => (prev ? `${prev} ${transcribed}` : transcribed));
+        } else {
+          setAnswers((prev) => ({
+            ...prev,
+            [key]: prev[key] ? `${prev[key]} ${transcribed}` : transcribed,
+          }));
+        }
       }
     } catch (err: any) {
       setError(err);
     } finally {
-      setLoading(false);
+      setTranscribingKey(null);
     }
   };
 
@@ -243,7 +248,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
       {/* Editorial Header */}
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-munshi-accent-soft text-munshi-accent-strong text-xs font-semibold">
-          <Sparkles className="w-3.5 h-3.5 text-munshi-accent" />
+          <FileText className="w-3.5 h-3.5 text-munshi-accent" />
           <span>Before Munshi Drafts Your Document</span>
         </div>
         <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-munshi-foreground">
@@ -270,6 +275,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 
             {missingQuestions.map((mf, idx) => {
               const isRecording = recordingKey === mf.key;
+              const isTranscribing = transcribingKey === mf.key;
               const isPlaying = isPlayingAudioKey === mf.key;
 
               return (
@@ -313,34 +319,53 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                   <div className="flex items-center gap-2 pl-6">
                     <input
                       type="text"
+                      disabled={isTranscribing}
                       value={answers[mf.key] || ''}
                       onChange={(e) =>
                         setAnswers({ ...answers, [mf.key]: e.target.value })
                       }
-                      placeholder={t('consultation.answer_placeholder', prefs.uiLang)}
-                      className="flex-1 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent transition-all"
+                      placeholder={
+                        isTranscribing
+                          ? 'Transcribing audio...'
+                          : t('consultation.answer_placeholder', prefs.uiLang)
+                      }
+                      className={`flex-1 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                        isTranscribing
+                          ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
+                          : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
+                      }`}
                     />
 
-                    {!isRecording ? (
+                    {isTranscribing ? (
+                      <div
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-munshi-accent-soft border border-munshi-accent/30 text-munshi-accent-strong text-xs font-medium animate-pulse shrink-0 select-none"
+                        title="Transcribing audio..."
+                      >
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-munshi-accent" />
+                        <span className="text-[11px] font-medium">Transcribing...</span>
+                      </div>
+                    ) : !isRecording ? (
                       <button
                         type="button"
                         onClick={() => handleStartVoice(mf.key)}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-accent hover:bg-munshi-accent-soft transition-colors cursor-pointer shrink-0"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-accent hover:bg-munshi-accent-soft hover:border-munshi-accent/30 transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95"
                         title="Speak answer in your language"
+                        aria-label="Speak answer in your language"
                       >
                         <Mic className="w-4 h-4" />
                       </button>
                     ) : (
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="flex items-center gap-1 rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2 py-1 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
+                        <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2.5 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
                           <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-ping" />
                           {formatTime(recordSeconds)}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleStopVoice(mf.key)}
-                          className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
                           title="Stop recording"
+                          aria-label="Stop recording"
                         >
                           <Square className="w-3.5 h-3.5 fill-current" />
                         </button>
@@ -361,13 +386,59 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
               <label className="text-xs font-medium text-munshi-muted">
                 Any specific dates, reference IDs, or notes you want included? (Optional)
               </label>
-              <input
-                type="text"
-                value={additionalNote}
-                onChange={(e) => setAdditionalNote(e.target.value)}
-                placeholder="e.g., Meter No. 493021, Date of occurrence: 12th October..."
-                className="w-full rounded-xl border border-munshi-border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  disabled={transcribingKey === '__additional_note__'}
+                  value={additionalNote}
+                  onChange={(e) => setAdditionalNote(e.target.value)}
+                  placeholder={
+                    transcribingKey === '__additional_note__'
+                      ? 'Transcribing audio...'
+                      : 'e.g., Meter No. 493021, Date of occurrence: 12th October...'
+                  }
+                  className={`flex-1 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                    transcribingKey === '__additional_note__'
+                      ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
+                      : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
+                  }`}
+                />
+                {transcribingKey === '__additional_note__' ? (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-munshi-accent-soft border border-munshi-accent/30 text-munshi-accent-strong text-xs font-medium animate-pulse shrink-0 select-none"
+                    title="Transcribing audio..."
+                  >
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-munshi-accent" />
+                    <span className="text-[11px] font-medium">Transcribing...</span>
+                  </div>
+                ) : recordingKey !== '__additional_note__' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleStartVoice('__additional_note__')}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-accent hover:bg-munshi-accent-soft hover:border-munshi-accent/30 transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95"
+                    title="Speak notes in your language"
+                    aria-label="Speak notes in your language"
+                  >
+                    <Mic className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2.5 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
+                      <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-ping" />
+                      {formatTime(recordSeconds)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleStopVoice('__additional_note__')}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
+                      title="Stop recording"
+                      aria-label="Stop recording"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -397,14 +468,15 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           {/* Secondary: Skip & Move forward */}
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="md"
             disabled={isDrafting}
             onClick={handleSkipAndDraft}
-            className="w-full sm:w-auto text-munshi-muted hover:text-munshi-foreground"
+            icon={<SkipForward className="w-4 h-4 text-munshi-muted" />}
+            iconPosition="left"
+            className="w-full sm:w-auto px-4 py-2.5 text-munshi-muted hover:text-munshi-foreground"
           >
-            <SkipForward className="w-3.5 h-3.5 mr-1 text-munshi-muted" />
-            <span>Proceed with Draft</span>
+            Skip to Draft
           </Button>
 
           {/* Primary: Include facts and draft */}
@@ -415,14 +487,13 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
             disabled={isDrafting}
             isLoading={isDrafting}
             onClick={handleProceedWithAnswers}
-            className="w-full sm:w-auto px-6 font-semibold"
+            icon={<ArrowRight className="w-4 h-4" />}
+            iconPosition="right"
+            className="w-full sm:w-auto px-6 py-2.5 font-medium"
           >
-            <Sparkles className="w-4 h-4 mr-1.5" />
-            <span>
-              {hasAnyAnswerFilled
-                ? 'Include Facts & Draft Document'
-                : 'Draft Document with Munshi'}
-            </span>
+            {hasAnyAnswerFilled
+              ? 'Include Details & Draft'
+              : 'Draft Document'}
           </Button>
         </div>
       </div>

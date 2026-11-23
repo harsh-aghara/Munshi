@@ -21,6 +21,7 @@ export const FollowUpCard: React.FC = () => {
   const [activeAnswers, setActiveAnswers] = useState<Record<string, string>>({});
   const [isPlayingAudio, setIsPlayingAudio] = useState<string | null>(null);
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [transcribingKey, setTranscribingKey] = useState<string | null>(null);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -98,7 +99,7 @@ export const FollowUpCard: React.FC = () => {
 
     try {
       setRecordingKey(null);
-      setLoading(true, t('capture.processing_audio', prefs.uiLang));
+      setTranscribingKey(key);
       const blob = await recorderRef.current.stop();
 
       const lang = prefs.dictationLang || 'auto';
@@ -111,7 +112,7 @@ export const FollowUpCard: React.FC = () => {
     } catch (err: any) {
       setError(err);
     } finally {
-      setLoading(false);
+      setTranscribingKey(null);
     }
   };
 
@@ -198,20 +199,37 @@ export const FollowUpCard: React.FC = () => {
               <div className="flex items-center gap-2">
                 <input
                   type="text"
+                  disabled={transcribingKey === mf.key}
                   value={activeAnswers[mf.key] || ''}
                   onChange={(e) =>
                     setActiveAnswers({ ...activeAnswers, [mf.key]: e.target.value })
                   }
-                  placeholder={t('consultation.answer_placeholder', prefs.uiLang)}
-                  className="flex-1 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-1.5 text-xs text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent"
+                  placeholder={
+                    transcribingKey === mf.key
+                      ? 'Transcribing audio...'
+                      : t('consultation.answer_placeholder', prefs.uiLang)
+                  }
+                  className={`flex-1 rounded-xl border bg-munshi-surface px-3 py-1.5 text-xs text-munshi-foreground transition-all ${
+                    transcribingKey === mf.key
+                      ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
+                      : 'border-munshi-border focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
+                  }`}
                 />
 
                 {/* Voice input button for this question */}
-                {!isRecordingThis ? (
+                {transcribingKey === mf.key ? (
+                  <div
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-munshi-accent-soft border border-munshi-accent/30 text-munshi-accent-strong text-xs font-medium animate-pulse shrink-0 select-none"
+                    title="Transcribing audio..."
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-munshi-accent" />
+                    <span className="text-[11px]">Transcribing...</span>
+                  </div>
+                ) : !isRecordingThis ? (
                   <button
                     type="button"
                     onClick={() => handleStartVoiceAnswer(mf.key)}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-foreground hover:bg-munshi-accent-soft hover:text-munshi-accent-strong transition-colors cursor-pointer"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-munshi-surface border border-munshi-border text-munshi-foreground hover:bg-munshi-accent-soft hover:text-munshi-accent-strong transition-colors cursor-pointer shrink-0"
                     title="Speak answer in your language"
                   >
                     <Mic className="h-4 w-4" />
@@ -225,7 +243,7 @@ export const FollowUpCard: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleStopVoiceAnswer(mf.key)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shrink-0"
                       title="Stop recording"
                     >
                       <Square className="h-3.5 w-3.5" />
