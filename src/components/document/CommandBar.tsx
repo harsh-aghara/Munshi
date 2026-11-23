@@ -30,12 +30,14 @@ export const CommandBar: React.FC = () => {
     redoDraft,
     setShowSendModal,
     setLoading,
+    notifySuccess,
     setError,
     setIsPlayingTTS,
   } = useMunshiStore();
 
   const [commandText, setCommandText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [commandFeedback, setCommandFeedback] = useState<string | null>(null);
 
@@ -79,10 +81,11 @@ export const CommandBar: React.FC = () => {
     }
     try {
       setIsRecording(false);
-      setLoading(true, t('capture.processing_audio', prefs.uiLang));
+      setIsTranscribing(true);
       const blob = await recorderRef.current.stop();
       const { segments } = await MunshiApiClient.speechToText(blob, prefs.dictationLang || 'auto');
       const text = segments.map((s) => s.text).join(' ').trim();
+      setIsTranscribing(false);
       if (text) {
         setCommandText(text);
         executeCommandText(text);
@@ -90,7 +93,7 @@ export const CommandBar: React.FC = () => {
     } catch (err: any) {
       setError(err);
     } finally {
-      setLoading(false);
+      setIsTranscribing(false);
     }
   };
 
@@ -107,11 +110,10 @@ export const CommandBar: React.FC = () => {
         case: caseState || undefined,
       });
 
-      handleCommandResult(result);
+      await handleCommandResult(result);
       setCommandText('');
     } catch (err: any) {
       setError(err);
-    } finally {
       setLoading(false);
     }
   };
@@ -119,7 +121,10 @@ export const CommandBar: React.FC = () => {
   const handleCommandResult = async (result: CommandResult) => {
     switch (result.intent) {
       case 'EDIT': {
-        if (!caseState || !draft) break;
+        if (!caseState || !draft) {
+          setLoading(false);
+          break;
+        }
         setCommandFeedback(`Applying edit: "${result.instruction}"`);
         const targetLang =
           prefs.letterLang === 'same'
@@ -139,20 +144,28 @@ export const CommandBar: React.FC = () => {
           () => {}
         );
         setDraft(updatedDraft, true);
+        notifySuccess(`Applied edit · v${updatedDraft.version}`);
         break;
       }
 
       case 'TRANSLATE': {
-        if (!draft) break;
+        if (!draft) {
+          setLoading(false);
+          break;
+        }
         setCommandFeedback(`Translating to ${result.targetLang}...`);
         const translated = await MunshiApiClient.translateDraft(draft, result.targetLang);
         setDraft(translated, true);
         setPrefs({ letterLang: result.targetLang });
+        notifySuccess(`Translated to ${result.targetLang} · v${translated.version}`);
         break;
       }
 
       case 'SET_TONE': {
-        if (!caseState || !draft) break;
+        if (!caseState || !draft) {
+          setLoading(false);
+          break;
+        }
         setPrefs({ tone: result.tone });
         const toneLabel = 'id' in result.tone ? result.tone.id : result.tone.custom;
         setCommandFeedback(`Updating tone to: ${toneLabel}`);
@@ -175,6 +188,7 @@ export const CommandBar: React.FC = () => {
           () => {}
         );
         setDraft(updatedDraft, true);
+        notifySuccess(`Applied ${toneLabel} tone · v${updatedDraft.version}`);
         break;
       }
 
@@ -184,6 +198,7 @@ export const CommandBar: React.FC = () => {
           setCaseState({ ...caseState, docType: result.docType });
         }
         setCommandFeedback(`Changed writing type to: ${result.docType}`);
+        notifySuccess(`Changed writing type to ${result.docType}`);
         break;
       }
 
@@ -191,11 +206,15 @@ export const CommandBar: React.FC = () => {
         if (draft) {
           exportToPdf(draft.layout, draft.lang);
           setCommandFeedback('Opening print dialog for PDF export...');
+          notifySuccess('Exported PDF');
+        } else {
+          setLoading(false);
         }
         break;
       }
 
       case 'SEND': {
+        setLoading(false);
         const docTypeDef = getDocTypeById(draft?.docType || '');
         if (docTypeDef?.sendable) {
           setShowSendModal(true);
@@ -208,12 +227,14 @@ export const CommandBar: React.FC = () => {
       case 'UNDO': {
         undoDraft();
         setCommandFeedback('Undo applied.');
+        notifySuccess('Undo applied');
         break;
       }
 
       case 'REDO': {
         redoDraft();
         setCommandFeedback('Redo applied.');
+        notifySuccess('Redo applied');
         break;
       }
 
@@ -299,14 +320,27 @@ export const CommandBar: React.FC = () => {
             type="text"
             value={commandText}
             onChange={(e) => setCommandText(e.target.value)}
-            placeholder={t('document.command_placeholder', prefs.uiLang)}
+            disabled={isTranscribing}
+            placeholder={
+              isTranscribing
+                ? 'Transcribing voice command...'
+                : t('document.command_placeholder', prefs.uiLang)
+            }
             className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-munshi-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-munshi-500 transition-all ${
-              isRecording ? 'pr-24' : 'pr-10'
+              isRecording || isTranscribing ? 'pr-32' : 'pr-10'
             }`}
           />
 
           <div className="absolute right-1.5 top-1 flex items-center gap-1.5">
-            {!isRecording ? (
+            {isTranscribing ? (
+              <div
+                className="flex items-center gap-1 rounded-lg bg-munshi-accent-soft border border-munshi-accent/30 px-2 py-0.5 text-[11px] font-medium text-munshi-accent-strong animate-pulse"
+                title="Transcribing voice command..."
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-munshi-accent" />
+                <span>Transcribing...</span>
+              </div>
+            ) : !isRecording ? (
               <button
                 type="button"
                 onClick={handleStartVoice}
