@@ -54,7 +54,7 @@ export const SideBySideEditor: React.FC<SideBySideEditorProps> = ({
 
           <Button
             size="xs"
-            variant="outline"
+            variant="secondary"
             onClick={() => setEditorViewMode('single')}
           >
             <span>Exit Split View</span>

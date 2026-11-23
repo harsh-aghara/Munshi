@@ -11,7 +11,7 @@ import { EmailLayout } from './EmailLayout';
 import { ProseLayout } from './ProseLayout';
 import { VerseLayout } from './VerseLayout';
 import {
-  Sparkles,
+  FileText,
   Volume2,
   Square,
   Copy,
@@ -233,7 +233,7 @@ export const InputLanguageCompanionPage: React.FC<InputLanguageCompanionPageProp
             size="md"
             isLoading={isTranslating}
             onClick={() => handleGenerate()}
-            icon={<Sparkles className="w-4 h-4" />}
+            icon={<FileText className="w-4 h-4" />}
             className="px-6 font-semibold shadow-xs"
           >
             <span>Generate in {targetLangDef.nativeLabel}</span>

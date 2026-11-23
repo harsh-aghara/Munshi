@@ -5,7 +5,6 @@ import { useMunshiStore } from '@/store/useMunshiStore';
 import { languages } from '@/config/languages';
 import { t } from '@/lib/i18n';
 import { Globe, Sun, Moon } from 'lucide-react';
-import { IconButton } from '@/components/ui/IconButton';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 
 interface HeaderControlsProps {
@@ -20,8 +19,8 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({ className = '' }
   };
 
   return (
-    <div className={`flex items-center gap-2 z-30 ${className}`}>
-      {/* UI / System Language Dropdown */}
+    <div className={`flex items-center gap-2 z-30 select-none ${className}`}>
+      {/* UI / System Language Dropdown (Portal rendered with right collision flipping) */}
       <SelectDropdown
         value={prefs.uiLang}
         onChange={(code) => setPrefs({ uiLang: code as any })}
@@ -30,24 +29,24 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({ className = '' }
           label: l.nativeLabel,
           secondaryLabel: l.label.split(' ')[0],
         }))}
-        icon={<Globe className="h-3.5 w-3.5 text-munshi-accent" />}
+        icon={<Globe className="h-3.5 w-3.5 text-munshi-accent shrink-0" />}
         title={t('settings.interface_language', prefs.uiLang)}
         headerTitle={t('settings.interface_language', prefs.uiLang)}
         menuAlign="right"
         menuClassName="w-56"
-        buttonClassName="flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm px-2.5 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
+        buttonClassName="flex h-8 items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
       />
 
       {/* Dark / Light Theme Toggle */}
-      <IconButton
-        label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode (Ctrl+Shift+D)`}
-        size="sm"
-        variant="ghost"
+      <button
+        type="button"
         onClick={toggleTheme}
-        className="text-munshi-muted hover:text-munshi-foreground"
+        title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode (Ctrl+Shift+D)`}
+        aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+        className="flex h-8 w-8 items-center justify-center rounded-lg border border-munshi-border bg-munshi-surface text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs"
       >
-        {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </IconButton>
+        {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+      </button>
     </div>
   );
 };

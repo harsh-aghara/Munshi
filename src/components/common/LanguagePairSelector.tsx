@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { languages } from '@/config/languages';
 import { t } from '@/lib/i18n';
@@ -17,13 +17,32 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
   compact = false,
   className = '',
 }) => {
-  const { prefs, setPrefs, caseState, setCaseState, draft, setShowLangChangeDialog } =
-    useMunshiStore();
+  const {
+    prefs,
+    setPrefs,
+    caseState,
+    setCaseState,
+    draft,
+    activeView,
+    setShowLangChangeDialog,
+  } = useMunshiStore();
 
-  const inputLangCode = prefs.dictationLang === 'auto' ? 'hi-IN' : prefs.dictationLang;
+  const [swapRotation, setSwapRotation] = useState(0);
+  const [isSwapping, setIsSwapping] = useState(false);
+  const swapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (swapTimeoutRef.current) clearTimeout(swapTimeoutRef.current);
+    };
+  }, []);
+
   const outputLangCode =
-    draft?.lang ||
-    (prefs.letterLang === 'same' ? 'en-IN' : prefs.letterLang);
+    activeView === 'editor' && draft?.lang
+      ? draft.lang
+      : prefs.letterLang === 'same'
+      ? 'en-IN'
+      : prefs.letterLang;
 
   const handleInputLangChange = (code: string) => {
     setPrefs({ dictationLang: code });
@@ -33,18 +52,78 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
   };
 
   const handleOutputLangChange = (code: string) => {
-    if (draft && draft.lang !== code) {
+    // Only show translation consultation dialog when explicitly changing output language in the Editor
+    if (activeView === 'editor' && draft && draft.lang !== code) {
       setShowLangChangeDialog({ targetLang: code as Lang });
     } else {
       setPrefs({ letterLang: code as Lang });
+      if (draft && activeView === 'editor') {
+        useMunshiStore.setState((state) => ({
+          draft: state.draft ? { ...state.draft, lang: code as Lang } : null,
+        }));
+      }
     }
   };
 
   const handleSwap = () => {
-    const prevInput = inputLangCode;
-    const prevOutput = outputLangCode;
-    handleInputLangChange(prevOutput);
-    handleOutputLangChange(prevInput);
+    // 1. Dynamic visual feedback & rotation confirmation
+    setSwapRotation((prev) => prev + 180);
+    setIsSwapping(true);
+    if (swapTimeoutRef.current) clearTimeout(swapTimeoutRef.current);
+    swapTimeoutRef.current = setTimeout(() => {
+      setIsSwapping(false);
+    }, 260);
+
+    const currentInput = prefs.dictationLang; // 'auto' or concrete Lang code
+    const currentOutput = outputLangCode;     // Concrete Lang code (e.g. 'en-IN' or 'gu-IN')
+
+    // 2. Next input language becomes the current output language
+    const nextInput = currentOutput;
+
+    // 3. Next output language:
+    let nextOutput: string;
+    if (currentInput === 'auto') {
+      // Gracefully handle 'auto' in input: output must be a valid concrete language
+      if (currentOutput.startsWith('en')) {
+        // Output was English, so pair with user's regional/UI language
+        const uiCode = prefs.uiLang && prefs.uiLang !== 'en' ? `${prefs.uiLang}-IN` : 'hi-IN';
+        const isSupported = languages.some((l) => l.code === uiCode);
+        nextOutput = isSupported ? uiCode : 'hi-IN';
+      } else {
+        // Output was an Indic language (e.g. 'gu-IN'), so pair with English
+        nextOutput = 'en-IN';
+      }
+    } else if (currentInput === currentOutput) {
+      // If both were identical, toggle opposite pair
+      nextOutput = currentOutput.startsWith('en')
+        ? prefs.uiLang && prefs.uiLang !== 'en'
+          ? `${prefs.uiLang}-IN`
+          : 'hi-IN'
+        : 'en-IN';
+    } else {
+      // Both are concrete distinct languages: clean direct swap
+      nextOutput = currentInput;
+    }
+
+    // 4. Apply swap directly to store without navigation or modal popups
+    setPrefs({
+      dictationLang: nextInput as any,
+      letterLang: nextOutput as Lang,
+    });
+
+    if (caseState) {
+      setCaseState({
+        ...caseState,
+        inputLang: nextInput as Lang,
+      });
+    }
+
+    // If currently in Editor view, sync the draft's language tag in place without changing activeView
+    if (activeView === 'editor' && draft) {
+      useMunshiStore.setState((state) => ({
+        draft: state.draft ? { ...state.draft, lang: nextOutput as Lang } : null,
+      }));
+    }
   };
 
   const inputLangOptions: SelectDropdownOption[] = [
@@ -71,40 +150,54 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
       <div
         className={`inline-flex items-center gap-1.5 rounded-xl border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs shadow-xs ${className}`}
       >
-        <SelectDropdown
-          value={prefs.dictationLang}
-          options={inputLangOptions}
-          onChange={handleInputLangChange}
-          icon={<Mic className="h-3 w-3 text-munshi-accent shrink-0" />}
-          title={t('setup.dictation_lang', prefs.uiLang)}
-          headerTitle={t('setup.dictation_lang', prefs.uiLang)}
-          buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
-          menuClassName="w-56"
-          menuPlacement="bottom"
-        />
+        <div className={isSwapping ? 'animate-swap-glide-left' : ''}>
+          <SelectDropdown
+            value={prefs.dictationLang}
+            options={inputLangOptions}
+            onChange={handleInputLangChange}
+            icon={<Mic className="h-3 w-3 text-munshi-accent shrink-0" />}
+            title={t('setup.dictation_lang', prefs.uiLang)}
+            headerTitle={t('setup.dictation_lang', prefs.uiLang)}
+            buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
+            menuClassName="w-56"
+            menuPlacement="bottom"
+          />
+        </div>
 
         <button
           type="button"
           onClick={handleSwap}
           title="Swap languages"
           aria-label="Swap languages"
-          className="p-1 rounded text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+          className={`p-1 rounded transition-all duration-200 cursor-pointer ${
+            isSwapping
+              ? 'text-munshi-accent bg-munshi-accent-soft scale-110'
+              : 'text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle active:scale-90'
+          }`}
         >
-          <ArrowLeftRight className="h-3 w-3" />
+          <ArrowLeftRight
+            style={{
+              transform: `rotate(${swapRotation}deg)`,
+              transition: 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+            className="h-3 w-3 shrink-0"
+          />
         </button>
 
-        <SelectDropdown
-          value={outputLangCode}
-          options={outputLangOptions}
-          onChange={handleOutputLangChange}
-          icon={<FileText className="h-3 w-3 text-munshi-accent shrink-0" />}
-          title={t('setup.document_lang', prefs.uiLang)}
-          headerTitle={t('setup.document_lang', prefs.uiLang)}
-          buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
-          menuClassName="w-56"
-          menuPlacement="bottom"
-          menuAlign="right"
-        />
+        <div className={isSwapping ? 'animate-swap-glide-right' : ''}>
+          <SelectDropdown
+            value={outputLangCode}
+            options={outputLangOptions}
+            onChange={handleOutputLangChange}
+            icon={<FileText className="h-3 w-3 text-munshi-accent shrink-0" />}
+            title={t('setup.document_lang', prefs.uiLang)}
+            headerTitle={t('setup.document_lang', prefs.uiLang)}
+            buttonClassName="flex items-center gap-1.5 rounded-lg border border-transparent hover:border-munshi-border bg-transparent hover:bg-munshi-surface-subtle px-1.5 py-0.5 text-xs font-medium text-munshi-foreground transition-all cursor-pointer"
+            menuClassName="w-56"
+            menuPlacement="bottom"
+            menuAlign="right"
+          />
+        </div>
       </div>
     );
   }
@@ -113,8 +206,12 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
     <div
       className={`relative z-30 flex flex-col sm:flex-row items-center justify-between gap-2.5 p-2 sm:p-2.5 rounded-2xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm shadow-xs ${className}`}
     >
-      {/* Input Language Selector */}
-      <div className="flex-1 w-full">
+      {/* Input Language Selector (Anchored to the left) */}
+      <div
+        className={`flex-1 w-full flex items-center justify-start ${
+          isSwapping ? 'animate-swap-glide-left' : ''
+        }`}
+      >
         <SelectDropdown
           value={prefs.dictationLang}
           options={inputLangOptions}
@@ -122,27 +219,42 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
           icon={<Mic className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
           title={t('setup.dictation_lang', prefs.uiLang)}
           headerTitle={t('setup.dictation_lang', prefs.uiLang)}
-          buttonClassName="flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-all cursor-pointer shadow-2xs"
-          menuClassName="w-full sm:w-64"
+          buttonClassName="flex items-center gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs"
+          menuClassName="w-56 sm:w-64"
           menuPlacement="bottom"
+          menuAlign="left"
         />
       </div>
 
-      {/* Arrow / Swap button */}
+      {/* Arrow / Swap button (Centered in the container with rotation confirmation) */}
       <div className="flex items-center justify-center shrink-0">
         <button
           type="button"
           onClick={handleSwap}
           title="Swap languages"
           aria-label="Swap languages"
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-munshi-border bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-accent hover:border-munshi-accent/40 transition-colors cursor-pointer active:scale-95"
+          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 cursor-pointer ${
+            isSwapping
+              ? 'border-munshi-accent bg-munshi-accent-soft text-munshi-accent-strong ring-2 ring-munshi-accent/25 scale-105 shadow-xs'
+              : 'border-munshi-border bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-accent hover:border-munshi-accent/40 active:scale-90'
+          }`}
         >
-          <ArrowLeftRight className="h-4 w-4" />
+          <ArrowLeftRight
+            style={{
+              transform: `rotate(${swapRotation}deg)`,
+              transition: 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+            className="h-4 w-4 shrink-0"
+          />
         </button>
       </div>
 
-      {/* Output Language Selector */}
-      <div className="flex-1 w-full">
+      {/* Output Language Selector (Sent to the right for perfect symmetry) */}
+      <div
+        className={`flex-1 w-full flex items-center justify-end ${
+          isSwapping ? 'animate-swap-glide-right' : ''
+        }`}
+      >
         <SelectDropdown
           value={outputLangCode}
           options={outputLangOptions}
@@ -150,8 +262,8 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
           icon={<FileText className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
           title={t('setup.document_lang', prefs.uiLang)}
           headerTitle={t('setup.document_lang', prefs.uiLang)}
-          buttonClassName="flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-all cursor-pointer shadow-2xs"
-          menuClassName="w-full sm:w-64"
+          buttonClassName="flex items-center gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs"
+          menuClassName="w-56 sm:w-64"
           menuPlacement="bottom"
           menuAlign="right"
         />
