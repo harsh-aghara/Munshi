@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import {
   getSavedDocuments,
@@ -19,6 +19,8 @@ import {
   FileText,
   Trash2,
   ExternalLink,
+  Search,
+  X,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
@@ -43,6 +45,24 @@ export const Sidebar: React.FC = () => {
   } = useMunshiStore();
 
   const [documents, setDocuments] = useState<SavedDocument[]>([]);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Listen for Ctrl+K / Cmd+K global shortcut to open sidebar document search
+  useEffect(() => {
+    const handleOpenSearch = () => {
+      if (!isSidebarExpanded) {
+        setSidebarExpanded(true);
+      }
+      setIsSearchOpen(true);
+      setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 60);
+    };
+    window.addEventListener('munshi:open-sidebar-search', handleOpenSearch);
+    return () => window.removeEventListener('munshi:open-sidebar-search', handleOpenSearch);
+  }, [isSidebarExpanded, setSidebarExpanded]);
 
   // Refresh saved documents on mount or view change
   useEffect(() => {
@@ -64,14 +84,27 @@ export const Sidebar: React.FC = () => {
 
   const hasActiveSession = !!(draft || caseState);
 
-  // Sorted documents: pinned first, then by updatedAt
+  // Sorted documents: pinned first, then by updatedAt, filtered by searchQuery
   const recentDocs = useMemo(() => {
-    return [...documents].sort((a, b) => {
+    const sorted = [...documents].sort((a, b) => {
       if (a.isPinned && !b.isPinned) return -1;
       if (!a.isPinned && b.isPinned) return 1;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [documents]);
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sorted;
+
+    return sorted.filter((doc) => {
+      const docTypeDef = getDocTypeById(doc.docType);
+      const docTypeLabel = docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang).toLowerCase() : doc.docType.toLowerCase();
+      return (
+        (doc.title || '').toLowerCase().includes(q) ||
+        docTypeLabel.includes(q) ||
+        (doc.lang || '').toLowerCase().includes(q)
+      );
+    });
+  }, [documents, searchQuery, prefs.uiLang]);
 
   const handleTogglePin = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
@@ -129,7 +162,7 @@ export const Sidebar: React.FC = () => {
       aria-label="Main Navigation"
       onClick={handleAsideClick}
       className={`hidden md:flex flex-col justify-between border-r border-munshi-border bg-munshi-surface py-4 z-40 select-none h-screen sticky top-0 transition-all duration-200 ease-in-out ${
-        isSidebarExpanded ? 'w-64 min-w-64 px-3' : 'w-16 min-w-16 items-center px-2 cursor-pointer'
+        isSidebarExpanded ? 'w-64 min-w-64 px-3' : 'w-16 min-w-16 items-center px-2 cursor-ew-resize'
       }`}
     >
       {/* 1. Header & Navigation Items */}
@@ -159,20 +192,42 @@ export const Sidebar: React.FC = () => {
             )}
           </button>
 
-          {/* Collapse Button (Only shown in expanded state) */}
+          {/* Search & Collapse Buttons (Only shown in expanded state) */}
           {isSidebarExpanded && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSidebar();
-              }}
-              title={t('nav.collapse_sidebar', prefs.uiLang)}
-              aria-label={t('nav.collapse_sidebar', prefs.uiLang)}
-              className="p-1.5 rounded-lg text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsSearchOpen((prev) => {
+                    if (prev) setSearchQuery('');
+                    return !prev;
+                  });
+                }}
+                title="Search documents (Ctrl+K)"
+                aria-label="Search documents (Ctrl+K)"
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isSearchOpen
+                    ? 'bg-munshi-accent-soft text-munshi-accent-strong'
+                    : 'text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle'
+                }`}
+              >
+                <Search className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSidebar();
+                }}
+                title={t('nav.collapse_sidebar', prefs.uiLang)}
+                aria-label={t('nav.collapse_sidebar', prefs.uiLang)}
+                className="p-1.5 rounded-lg text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
           )}
         </div>
 
@@ -256,6 +311,41 @@ export const Sidebar: React.FC = () => {
         {/* 2. Expanded Mode: Inline Recent Drafts List */}
         {isSidebarExpanded && (
           <div className="flex flex-col flex-1 min-h-0 pt-3 border-t border-munshi-border">
+            {isSearchOpen && (
+              <div className="px-1 mb-2.5 animate-in fade-in duration-150">
+                <div className="relative flex items-center">
+                  <Search className="h-3.5 w-3.5 text-munshi-muted absolute left-2.5 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setSearchQuery('');
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    placeholder="Search documents..."
+                    aria-label="Search documents"
+                    className="w-full rounded-lg border border-munshi-border bg-munshi-bg/60 pl-8 pr-7 py-1.5 text-xs text-munshi-foreground placeholder:text-munshi-muted/70 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 text-munshi-muted hover:text-munshi-foreground cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between px-2 mb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-munshi-muted">
                 {t('nav.recent_documents', prefs.uiLang)}
@@ -336,13 +426,21 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {/* Spacer in Collapsed Mode: clicking anywhere in empty rail space expands the sidebar */}
+      {/* Spacer in Collapsed Mode: hovering shows <- -> resize cursor, clicking expands sidebar */}
       {!isSidebarExpanded && (
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => setSidebarExpanded(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setSidebarExpanded(true);
+            }
+          }}
           title={t('nav.expand_sidebar', prefs.uiLang)}
           aria-label={t('nav.expand_sidebar', prefs.uiLang)}
-          className="flex-1 w-full cursor-pointer"
+          className="flex-1 w-full cursor-ew-resize focus:outline-none focus-visible:ring-1 focus-visible:ring-munshi-accent rounded-lg"
         />
       )}
 

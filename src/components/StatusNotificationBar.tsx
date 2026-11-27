@@ -60,7 +60,7 @@ export const StatusNotificationBar: React.FC = () => {
         <aside
           role="alert"
           aria-live="assertive"
-          className="fixed top-3.5 right-4 z-50 max-w-sm sm:max-w-md w-full px-2 sm:px-0 pointer-events-auto select-none animate-in fade-in slide-in-from-top-2 duration-200"
+          className="fixed top-3.5 inset-x-3 sm:inset-x-auto sm:right-4 z-50 sm:w-full sm:max-w-md pointer-events-auto select-none animate-in fade-in slide-in-from-top-2 duration-200"
         >
           <div className="flex items-start justify-between gap-3 bg-munshi-surface border border-munshi-danger/30 rounded-xl p-3.5 text-xs text-munshi-danger shadow-modal">
             <div className="flex items-start gap-2.5 min-w-0">

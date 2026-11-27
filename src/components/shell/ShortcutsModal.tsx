@@ -44,13 +44,15 @@ export const ShortcutsModal: React.FC = () => {
             Navigation & System
           </h4>
           <div className="rounded-xl border border-munshi-border bg-munshi-surface px-3">
+            <ShortcutRow label="Toggle voice dictation (Mic)" keys={['Ctrl', 'Shift', 'M']} />
             <ShortcutRow label="Open shortcuts cheat sheet" keys={['?']} />
             <ShortcutRow label="Toggle sidebar expand/collapse" keys={['Ctrl', 'B']} />
+            <ShortcutRow label="Search saved documents" keys={['Ctrl', 'K']} />
             <ShortcutRow label="Toggle dark / light mode" keys={['Ctrl', 'Shift', 'D']} />
             <ShortcutRow label="Go to New Draft" keys={['1']} />
-            <ShortcutRow label="Go to Documents" keys={['3']} />
-            <ShortcutRow label="Go to Templates" keys={['4']} />
-            <ShortcutRow label="Close dialog / modal" keys={['Esc']} />
+            <ShortcutRow label="Go to Active Editor" keys={['2']} />
+            <ShortcutRow label="Go to Settings" keys={['5']} />
+            <ShortcutRow label="Close dialog / drawer / search" keys={['Esc']} />
           </div>
         </div>
 
@@ -60,7 +62,7 @@ export const ShortcutsModal: React.FC = () => {
           </h4>
           <div className="rounded-xl border border-munshi-border bg-munshi-surface px-3">
             <ShortcutRow label="Generate document / Submit prompt" keys={['Ctrl', 'Enter']} />
-            <ShortcutRow label="Switch Language" keys={['Ctrl', 'Shift', 'L']} />
+            <ShortcutRow label="Back to Studio" keys={['Ctrl', '1']} />
           </div>
         </div>
 
@@ -69,9 +71,12 @@ export const ShortcutsModal: React.FC = () => {
             Active Editor
           </h4>
           <div className="rounded-xl border border-munshi-border bg-munshi-surface px-3">
+            <ShortcutRow label="Save draft to studio" keys={['Ctrl', 'S']} />
             <ShortcutRow label="Undo previous revision" keys={['Ctrl', 'Z']} />
             <ShortcutRow label="Redo revision" keys={['Ctrl', 'Shift', 'Z']} />
             <ShortcutRow label="Toggle Side-by-side / Single view" keys={['Ctrl', 'Shift', 'S']} />
+            <ShortcutRow label="Toggle Case Evidence drawer" keys={['Ctrl', 'Shift', 'E']} />
+            <ShortcutRow label="Toggle Verify Translation drawer" keys={['Ctrl', 'Shift', 'V']} />
             <ShortcutRow label="Print / Export PDF" keys={['Ctrl', 'P']} />
           </div>
         </div>

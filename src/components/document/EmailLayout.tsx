@@ -36,17 +36,17 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({
   return (
     <div className="layout-email w-full rounded-[4px] border border-munshi-border bg-munshi-surface overflow-hidden shadow-2xs">
       {/* Email Header Card */}
-      <div className="border-b border-munshi-border bg-munshi-surface-subtle/60 p-4 space-y-2.5 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="w-16 font-semibold text-munshi-muted uppercase tracking-wider select-none text-[11px]">
+      <div className="border-b border-munshi-border bg-munshi-surface-subtle/60 p-3.5 sm:p-4 space-y-2.5 text-xs">
+        <div className="flex items-start sm:items-center gap-2">
+          <span className="w-14 sm:w-16 shrink-0 font-semibold text-munshi-muted uppercase tracking-wider select-none text-[11px]">
             To:
           </span>
-          <span className="font-mono font-medium text-munshi-foreground">
+          <span className="font-mono font-medium text-munshi-foreground break-all">
             {recipientEmail}
           </span>
         </div>
         <div className="flex items-start gap-2">
-          <span className="w-16 font-semibold text-munshi-muted uppercase tracking-wider pt-1.5 select-none text-[11px]">
+          <span className="w-14 sm:w-16 shrink-0 font-semibold text-munshi-muted uppercase tracking-wider pt-1.5 select-none text-[11px]">
             Subject:
           </span>
           <div className="flex-1 font-bold text-munshi-foreground text-sm">

@@ -184,6 +184,12 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
                 onChange={handleChange}
                 onFocus={handleFocus}
                 onBlur={handleBlur}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
                 placeholder={placeholder}
                 style={fontFamilyStyle}
                 className={`w-full resize-none overflow-hidden bg-transparent border-0 p-0 text-munshi-foreground focus:outline-none focus:ring-0 font-[inherit] ${leadingClass} placeholder:text-munshi-muted/50 transition-colors ${textareaClassName}`}

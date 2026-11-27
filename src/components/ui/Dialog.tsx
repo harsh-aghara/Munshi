@@ -64,7 +64,7 @@ export const Dialog: React.FC<DialogProps> = ({
       onClick={(e) => {
         if (e.target === overlayRef.current) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
     >
       <div
         className={twMerge(
@@ -77,7 +77,7 @@ export const Dialog: React.FC<DialogProps> = ({
       >
         {/* Header */}
         {(title || description) && (
-          <div className="flex items-start justify-between border-b border-munshi-border p-5">
+          <div className="flex items-start justify-between border-b border-munshi-border p-4 sm:p-5">
             <div>
               {title && (
                 <h3 className="text-base font-semibold text-munshi-foreground font-interface">
@@ -93,7 +93,7 @@ export const Dialog: React.FC<DialogProps> = ({
               variant="ghost"
               size="sm"
               onClick={onClose}
-              className="-mr-1 -mt-1 text-munshi-muted hover:text-munshi-foreground"
+              className="-mr-1 -mt-1 text-munshi-muted hover:text-munshi-foreground shrink-0"
             >
               <X className="w-4 h-4" />
             </IconButton>
@@ -101,11 +101,11 @@ export const Dialog: React.FC<DialogProps> = ({
         )}
 
         {/* Content */}
-        <div className="p-5 overflow-y-auto scrollbar-thin max-h-[calc(85vh-130px)]">{children}</div>
+        <div className="p-4 sm:p-5 overflow-y-auto scrollbar-thin max-h-[calc(90dvh-130px)]">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2.5 border-t border-munshi-border bg-munshi-surface-subtle/50 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-munshi-border bg-munshi-surface-subtle/50 px-4 sm:px-5 py-3.5">
             {footer}
           </div>
         )}

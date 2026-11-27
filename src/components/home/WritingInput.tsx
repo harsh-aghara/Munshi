@@ -5,6 +5,7 @@ import { useMunshiStore } from '@/store/useMunshiStore';
 import { MunshiApiClient } from '@/lib/api-client';
 import { VoiceRecorder, formatTime } from '@/lib/audio';
 import { getDocTypeById, docTypes } from '@/config/doctypes';
+import { detectScriptLanguage } from '@/config/languages';
 import { t } from '@/lib/i18n';
 import { LanguagePairSelector } from '@/components/common/LanguagePairSelector';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -123,6 +124,7 @@ export const WritingInput: React.FC = () => {
   } = useMunshiStore();
 
   const [promptText, setPromptText] = useState('');
+  const [detectedVoiceLang, setDetectedVoiceLang] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribingAudio, setIsTranscribingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -212,9 +214,16 @@ export const WritingInput: React.FC = () => {
     }
   }, [promptText]);
 
-  // Clean up timer/recorder/timeouts
+  // Clean up timer/recorder/timeouts & listen for global voice mic shortcut (Ctrl+Shift+M / Ctrl+M)
+  const toggleRecordingRef = useRef<() => void>(() => {});
+
   useEffect(() => {
+    const onGlobalToggleMic = () => {
+      toggleRecordingRef.current();
+    };
+    window.addEventListener('munshi:toggle-mic', onGlobalToggleMic);
     return () => {
+      window.removeEventListener('munshi:toggle-mic', onGlobalToggleMic);
       if (recorderRef.current) recorderRef.current.cancel();
       if (timerRef.current) clearInterval(timerRef.current);
       if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
@@ -240,6 +249,10 @@ export const WritingInput: React.FC = () => {
           const lang = prefs.dictationLang || 'auto';
           const { segments } = await MunshiApiClient.speechToText(blob, lang);
           const transcript = segments.map((s) => s.text).join(' ').trim();
+          const sttLang = segments.find((s) => s.lang && s.lang !== 'auto')?.lang || null;
+          if (sttLang) {
+            setDetectedVoiceLang(sttLang);
+          }
           if (transcript) {
             setPromptText((prev) => (prev ? `${prev}\n${transcript}` : transcript));
           }
@@ -269,6 +282,8 @@ export const WritingInput: React.FC = () => {
       }
     }
   };
+
+  toggleRecordingRef.current = toggleRecording;
 
   // Core document validation and OCR processing
   const processFile = async (rawFile: File) => {
@@ -389,21 +404,14 @@ export const WritingInput: React.FC = () => {
     setFileValidationError(null);
   };
 
-  // Submit and stream to AI draft with step-by-step visual animation
+  // Submit and stream to AI draft with full-screen editorial crafting overlay
   const handleContinue = async () => {
     if (!promptText.trim() && !attachedDoc && !caseState?.segments?.length) return;
 
     try {
       setIsProcessing(true);
       setProcessingStage(1);
-
-      const inputLang = prefs.dictationLang === 'auto' ? 'hi-IN' : prefs.dictationLang;
-      const effectiveDocType =
-        selectedFormat === 'auto'
-          ? attachedDoc
-            ? 'billing_dispute'
-            : 'grievance'
-          : selectedFormat;
+      setLoading(true, 'Understanding your request...');
 
       const effectivePrompt =
         promptText.trim() ||
@@ -413,48 +421,77 @@ export const WritingInput: React.FC = () => {
             }: ${attachedDoc.name}. Include the relevant account details, dates, and amounts, and request prompt corrective action.`
           : '');
 
+      // Resolve input language: respect explicit system default, else voice STT language, else script detection (never hardcoded Hindi)
+      const detectedScript = detectScriptLanguage(effectivePrompt);
+      const inputLang =
+        prefs.dictationLang !== 'auto'
+          ? prefs.dictationLang
+          : detectedVoiceLang || detectedScript || prefs.uiLang || 'en-IN';
+
+      const effectiveDocType =
+        selectedFormat === 'auto'
+          ? attachedDoc
+            ? 'billing_dispute'
+            : 'grievance'
+          : selectedFormat;
+
       const segments: Segment[] = [
         {
           id: `seg_${Date.now()}`,
           text: effectivePrompt,
           startMs: 0,
           endMs: 0,
-          lang: (caseState?.inputLang || inputLang) as any,
+          lang: inputLang as any,
         },
       ];
 
-      const docsToSubmit = attachedDoc ? [attachedDoc] : (caseState?.docs || []);
+      const docsToSubmit = attachedDoc ? [attachedDoc] : [];
 
       // Stage 1: Understanding intent
       setProcessingStage(1);
       const understoodCase = await MunshiApiClient.understand({
         docTypeId: effectiveDocType,
         customBrief: effectivePrompt,
-        params: caseState?.params || {},
+        params: {},
         segments,
         docs: docsToSubmit,
-        inputLang: (caseState?.inputLang || inputLang) as any,
+        inputLang: inputLang as any,
       });
 
       // Stage 2: Extracting facts & preparing consultation
       setProcessingStage(2);
       setCaseState(understoodCase);
       setDraft(null);
-
-      // Transition to Editor to ask follow-up questions first before drafting
-      setTimeout(() => {
-        setActiveView('editor');
-        setActivePhoneTab('document');
-      }, 250);
+      setActiveView('editor');
+      setActivePhoneTab('document');
     } catch (err: any) {
       setError(err);
     } finally {
+      setLoading(false);
       setIsProcessing(false);
       setProcessingStage(1);
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      !promptText.trim() &&
+      !isRecording &&
+      !isTranscribingAudio
+    ) {
+      const currentPlaceholder = t(
+        ROTATING_PLACEHOLDERS[placeholderIndex],
+        prefs.uiLang
+      );
+      if (currentPlaceholder) {
+        e.preventDefault();
+        setPromptText(currentPlaceholder);
+      }
+      return;
+    }
+
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       handleContinue();
@@ -537,14 +574,14 @@ export const WritingInput: React.FC = () => {
 
         {/* Beautifully Integrated Attached Document / Bill Card */}
         {attachedDoc && (
-          <div className="mx-3 sm:mx-4 mt-3 p-2.5 sm:p-3 rounded-xl border border-munshi-border bg-munshi-surface-subtle/90 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1 duration-200">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="mx-3 sm:mx-4 mt-3 p-2.5 sm:p-3 rounded-xl border border-munshi-border bg-munshi-surface-subtle/90 flex items-center justify-between gap-2 sm:gap-3 animate-in fade-in slide-in-from-top-1 duration-200">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-munshi-accent-soft text-munshi-accent">
                 <FileText className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-semibold text-munshi-foreground truncate">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="text-xs sm:text-sm font-semibold text-munshi-foreground truncate max-w-full">
                     {attachedDoc.name}
                   </span>
                   <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-munshi-accent text-white uppercase tracking-wider">
@@ -651,9 +688,9 @@ export const WritingInput: React.FC = () => {
 
         {/* Seamless Action Bar */}
         {!isProcessing && (
-          <div className="flex items-center justify-between px-3.5 pb-3 pt-0">
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-3.5 pb-3 pt-0">
             {/* Left Actions: Upload Document */}
-            <div className="flex items-center gap-1 sm:gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -674,7 +711,7 @@ export const WritingInput: React.FC = () => {
             </div>
 
             {/* Right Actions: [ Document Format Button ] + [ Speak ] + [ Continue ] */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               {/* Document Format Selector (Portal rendered with collision flipping, opens below) */}
               <SelectDropdown
                 value={selectedFormat}
@@ -683,13 +720,13 @@ export const WritingInput: React.FC = () => {
                   value: fmt.id,
                   label: t(fmt.labelKey, prefs.uiLang),
                 }))}
-                icon={<FileText className="h-3.5 w-3.5 text-munshi-accent" />}
+                icon={<FileText className="h-3.5 w-3.5 text-munshi-accent shrink-0" />}
                 title={t('home.format_selector', prefs.uiLang)}
                 headerTitle={t('home.format_selector', prefs.uiLang)}
                 menuPlacement="bottom"
                 menuAlign="right"
                 menuClassName="w-64"
-                buttonClassName="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+                buttonClassName="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer max-w-[140px] sm:max-w-none truncate"
               />
 
               {/* Speak / Microphone Button */}
@@ -711,7 +748,7 @@ export const WritingInput: React.FC = () => {
                     ? t('home.stop', prefs.uiLang)
                     : t('home.speak_btn', prefs.uiLang)
                 }
-                className={`flex h-9.5 w-9.5 items-center justify-center rounded-xl transition-all cursor-pointer ${
+                className={`flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl transition-all cursor-pointer ${
                   isTranscribingAudio
                     ? 'bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 animate-pulse'
                     : isRecording
@@ -735,7 +772,7 @@ export const WritingInput: React.FC = () => {
                 disabled={!promptText.trim() && !attachedDoc && !caseState?.segments?.length}
                 title="Generate document (Ctrl+Enter)"
                 aria-label="Generate document"
-                className="flex h-9.5 w-9.5 items-center justify-center rounded-xl bg-munshi-foreground text-munshi-surface hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shadow-xs"
+                className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl bg-munshi-foreground text-munshi-surface hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shadow-xs"
               >
                 <ArrowRight className="h-4.5 w-4.5 stroke-[2.2]" />
               </button>

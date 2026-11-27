@@ -322,25 +322,25 @@ export const TopBar: React.FC = () => {
         </div>
       ) : (
         /* ======================= VIEW: GENERAL (Documents, Templates, Settings) ======================= */
-        <div className="flex items-center justify-between w-full">
+        <div className="flex items-center justify-between w-full gap-2 min-w-0">
           {/* Left: Brand / Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="md:hidden flex h-8 w-8 items-center justify-center rounded-lg bg-munshi-foreground text-munshi-surface font-serif text-sm font-bold"
+              className="md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-munshi-foreground text-munshi-surface font-serif text-sm font-bold"
             >
               मु
             </button>
-            <div className="flex items-center gap-2">
-              <span className="font-editorial text-lg font-semibold text-munshi-foreground">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-editorial text-base sm:text-lg font-semibold text-munshi-foreground truncate">
                 {getTitle()}
               </span>
             </div>
           </div>
 
           {/* Right: Actions, Interface Language, Theme */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <HeaderControls />
           </div>
         </div>

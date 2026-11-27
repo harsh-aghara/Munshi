@@ -51,9 +51,15 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 
   const recorderRef = useRef<VoiceRecorder | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const toggleMicRef = useRef<() => void>(() => {});
 
   useEffect(() => {
+    const onGlobalToggleMic = () => {
+      toggleMicRef.current();
+    };
+    window.addEventListener('munshi:toggle-mic', onGlobalToggleMic);
     return () => {
+      window.removeEventListener('munshi:toggle-mic', onGlobalToggleMic);
       globalAudioPlayer.stop();
       if (recorderRef.current) recorderRef.current.cancel();
       if (timerRef.current) clearInterval(timerRef.current);
@@ -143,6 +149,16 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     } finally {
       setTranscribingKey(null);
     }
+  };
+
+  toggleMicRef.current = () => {
+    if (recordingKey) {
+      handleStopVoice(recordingKey);
+      return;
+    }
+    const firstUnanswered = missingQuestions.find((q) => !answers[q.key]?.trim());
+    const targetKey = firstUnanswered ? firstUnanswered.key : '__additional_note__';
+    handleStartVoice(targetKey);
   };
 
   // Core stream drafting execution
@@ -263,9 +279,9 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
       <div className="rounded-2xl border border-munshi-border bg-munshi-surface p-5 sm:p-6 shadow-paper space-y-5">
         {missingQuestions.length > 0 ? (
           <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-munshi-border pb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-munshi-border pb-2.5">
               <span className="text-xs font-bold uppercase tracking-wider text-munshi-muted flex items-center gap-1.5">
-                <HelpCircle className="w-4 h-4 text-munshi-accent" />
+                <HelpCircle className="w-4 h-4 text-munshi-accent shrink-0" />
                 <span>Recommended Details ({missingQuestions.length})</span>
               </span>
               <span className="text-[11px] text-munshi-muted font-sans">
@@ -281,17 +297,17 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
               return (
                 <div
                   key={mf.key || idx}
-                  className="rounded-xl border border-munshi-border bg-munshi-surface-subtle/50 p-4 space-y-2.5 transition-all"
+                  className="rounded-xl border border-munshi-border bg-munshi-surface-subtle/50 p-3.5 sm:p-4 space-y-2.5 transition-all"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <div className="text-xs font-bold text-munshi-foreground flex items-center gap-1.5">
-                        <span className="w-5 h-5 rounded-full bg-munshi-accent-soft text-munshi-accent-strong text-[11px] flex items-center justify-center font-bold">
+                        <span className="w-5 h-5 shrink-0 rounded-full bg-munshi-accent-soft text-munshi-accent-strong text-[11px] flex items-center justify-center font-bold">
                           {idx + 1}
                         </span>
                         <span>{mf.label}</span>
                       </div>
-                      <p className="text-xs sm:text-sm font-medium text-munshi-foreground/90 pl-6">
+                      <p className="text-xs sm:text-sm font-medium text-munshi-foreground/90 pl-0 sm:pl-6">
                         {mf.question}
                       </p>
                     </div>
@@ -316,7 +332,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                   </div>
 
                   {/* Input row with speech and text */}
-                  <div className="flex items-center gap-2 pl-6">
+                  <div className="flex items-center gap-2 pl-0 sm:pl-6 min-w-0">
                     <input
                       type="text"
                       disabled={isTranscribing}

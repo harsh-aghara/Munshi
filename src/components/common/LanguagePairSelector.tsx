@@ -204,11 +204,11 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
 
   return (
     <div
-      className={`relative z-30 flex flex-col sm:flex-row items-center justify-between gap-2.5 p-2 sm:p-2.5 rounded-2xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm shadow-xs ${className}`}
+      className={`relative z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2.5 p-1.5 sm:p-2.5 rounded-2xl border border-munshi-border bg-munshi-surface/90 backdrop-blur-sm shadow-xs ${className}`}
     >
       {/* Input Language Selector (Anchored to the left) */}
       <div
-        className={`flex-1 w-full flex items-center justify-start ${
+        className={`min-w-0 flex items-center justify-start ${
           isSwapping ? 'animate-swap-glide-left' : ''
         }`}
       >
@@ -216,10 +216,10 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
           value={prefs.dictationLang}
           options={inputLangOptions}
           onChange={handleInputLangChange}
-          icon={<Mic className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
+          icon={<Mic className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-munshi-accent shrink-0 sm:mr-1" />}
           title={t('setup.dictation_lang', prefs.uiLang)}
           headerTitle={t('setup.dictation_lang', prefs.uiLang)}
-          buttonClassName="flex items-center gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs"
+          buttonClassName="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs min-w-0 truncate"
           menuClassName="w-56 sm:w-64"
           menuPlacement="bottom"
           menuAlign="left"
@@ -233,7 +233,7 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
           onClick={handleSwap}
           title="Swap languages"
           aria-label="Swap languages"
-          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 cursor-pointer ${
+          className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border transition-all duration-200 cursor-pointer ${
             isSwapping
               ? 'border-munshi-accent bg-munshi-accent-soft text-munshi-accent-strong ring-2 ring-munshi-accent/25 scale-105 shadow-xs'
               : 'border-munshi-border bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-accent hover:border-munshi-accent/40 active:scale-90'
@@ -244,14 +244,14 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
               transform: `rotate(${swapRotation}deg)`,
               transition: 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
             }}
-            className="h-4 w-4 shrink-0"
+            className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0"
           />
         </button>
       </div>
 
       {/* Output Language Selector (Sent to the right for perfect symmetry) */}
       <div
-        className={`flex-1 w-full flex items-center justify-end ${
+        className={`min-w-0 flex items-center justify-end ${
           isSwapping ? 'animate-swap-glide-right' : ''
         }`}
       >
@@ -259,10 +259,10 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
           value={outputLangCode}
           options={outputLangOptions}
           onChange={handleOutputLangChange}
-          icon={<FileText className="h-4 w-4 text-munshi-accent shrink-0 mr-1" />}
+          icon={<FileText className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-munshi-accent shrink-0 sm:mr-1" />}
           title={t('setup.document_lang', prefs.uiLang)}
           headerTitle={t('setup.document_lang', prefs.uiLang)}
-          buttonClassName="flex items-center gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs"
+          buttonClassName="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2 rounded-xl border border-munshi-border bg-munshi-surface-subtle/80 hover:bg-munshi-surface hover:border-munshi-accent/40 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-munshi-foreground focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 transition-all cursor-pointer shadow-2xs min-w-0 truncate"
           menuClassName="w-56 sm:w-64"
           menuPlacement="bottom"
           menuAlign="right"

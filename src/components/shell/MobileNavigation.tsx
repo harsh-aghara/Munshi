@@ -6,6 +6,7 @@ import {
   PenLine,
   Settings,
   FileEdit,
+  Files,
 } from 'lucide-react';
 
 export const MobileNavigation: React.FC = () => {
@@ -32,6 +33,12 @@ export const MobileNavigation: React.FC = () => {
         ]
       : []),
     {
+      id: 'documents' as const,
+      label: 'Docs',
+      icon: Files,
+      onClick: () => setActiveView('documents'),
+    },
+    {
       id: 'settings' as const,
       label: 'Settings',
       icon: Settings,
@@ -43,7 +50,7 @@ export const MobileNavigation: React.FC = () => {
     <nav
       id="mobile-navigation"
       aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-munshi-border bg-munshi-surface/95 backdrop-blur-md px-2 py-1.5 flex items-center justify-around select-none shadow-md"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-munshi-border bg-munshi-surface/95 backdrop-blur-md px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center justify-around select-none shadow-md"
     >
       {items.map((item) => {
         const Icon = item.icon;

@@ -51,6 +51,17 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
     }
   }, [isOpen, inputLangCode, draft.version]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const triggerTranslation = async () => {
     try {
       setIsTranslating(true);
@@ -106,7 +117,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
     <aside
       role="complementary"
       aria-label="Verify Translation Drawer"
-      className="fixed inset-y-0 right-0 w-full sm:w-[520px] lg:w-[600px] bg-munshi-surface border-l border-munshi-border shadow-modal z-40 flex flex-col animate-in slide-in-from-right duration-200 select-text"
+      className="h-full w-full bg-munshi-surface flex flex-col select-text min-h-0"
     >
       {/* Drawer Header */}
       <div className="flex items-center justify-between border-b border-munshi-border px-5 py-3.5 select-none bg-munshi-surface-subtle/50 shrink-0">
@@ -134,7 +145,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
       </div>
 
       {/* Drawer Content */}
-      <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-munshi-bg/40">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 bg-munshi-bg/40">
         {isTranslating ? (
           /* Clean editorial inline loading (ZERO marketing checklists) */
           <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
@@ -166,7 +177,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
           /* Ready translation sheet */
           <div className="space-y-4">
             {/* Action Bar inside Drawer: subtle Download Copy + Copy (ZERO orphaned disabled buttons) */}
-            <div className="flex items-center justify-between gap-2 px-1 text-xs select-none no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs select-none no-print">
               <span className="text-[11px] font-medium text-munshi-muted flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-munshi-muted" />
                 <span>Stationery Copy ({inputLangDef?.nativeLabel})</span>

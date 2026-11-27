@@ -169,12 +169,12 @@ const guMessages: Record<string, string> = {
   "home.greeting_7": "તમારો પત્ર કે અરજી તૈયાર કરો.",
 
   // Dynamic greetings - Personalized with {name}
-  "home.greeting_user_morning": "શુભ સવાર, {name}. આજે શું લખવું છે?",
-  "home.greeting_user_afternoon": "શુભ બપોર, {name}. આજે કયો પત્ર તૈયાર કરવો છે?",
-  "home.greeting_user_evening": "શુભ સાંજ, {name}. આજે કયો પત્ર લખવો છે?",
-  "home.greeting_user_welcome": "સ્વાગત છે, {name}. નવો દસ્તાવેજ શરૂ કરીએ?",
-  "home.greeting_user_thoughts": "નમસ્તે, {name}. કહો તમારે શું લખવું છે.",
-  "home.greeting_user_ready": "અમે તૈયાર છીએ, {name}.",
+  "home.greeting_user_morning": "શુભ સવાર, {name}.",
+  "home.greeting_user_afternoon": "શુભ બપોર, {name}.",
+  "home.greeting_user_evening": "શુભ સાંજ, {name}.",
+  "home.greeting_user_welcome": "સ્વાગત છે, {name}.",
+  "home.greeting_user_thoughts": "નમસ્તે, {name}.",
+  "home.greeting_user_ready": "તૈયાર છીએ, {name}.",
 
   // Creative paired subtitles
   "home.subtitle_1": "તમારી ભાષામાં બોલો અથવા લખો. મુનશી યોગ્ય માળખામાં પત્ર તૈયાર કરી આપશે.",

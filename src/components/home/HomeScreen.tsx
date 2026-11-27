@@ -82,18 +82,28 @@ export const HomeScreen: React.FC = () => {
   }, [userProfile?.fullName]);
 
   return (
-    <div className="w-full h-full flex flex-col justify-center items-center px-4 sm:px-6 py-6 select-none relative overflow-hidden">
-      {/* Discreet Top Right Corner Controls (Continuous, clean, borderless) */}
-      <HeaderControls className="absolute top-4 right-4 sm:top-6 sm:right-6" />
+    <div className="relative w-full min-h-full flex flex-col px-4 sm:px-6 py-4 sm:py-6 select-none">
+      {/* Top Row: Mobile Brand + Discreet Corner Controls (Exact same top-6 right-6 coordinates as Editor & Settings) */}
+      <div className="w-full flex items-center justify-between md:justify-end gap-3 shrink-0 mb-3 md:mb-0 md:absolute md:top-6 md:right-6 md:w-auto z-20">
+        <div className="flex md:hidden items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-munshi-foreground text-munshi-surface font-serif text-sm font-bold">
+            मु
+          </div>
+          <span className="font-serif text-base font-bold text-munshi-foreground tracking-tight">
+            Munshi
+          </span>
+        </div>
+        <HeaderControls />
+      </div>
 
-      {/* Main Hero & Chat Prompt Surface */}
-      <div className="w-full max-w-[800px] mx-auto flex flex-col items-center justify-center gap-6 sm:gap-7 my-auto">
+      {/* Main Hero & Chat Prompt Surface: Centered vertically and horizontally */}
+      <div className="w-full max-w-[760px] mx-auto flex-1 flex flex-col items-center justify-center gap-4 sm:gap-5 py-2">
         {/* Short, specific, localized editorial heading with graceful fade */}
         <div
           key={greeting.key + (greeting.params?.name || '')}
-          className="text-center space-y-2 max-w-lg mx-auto animate-in fade-in duration-300"
+          className="text-center space-y-2 max-w-lg mx-auto animate-in fade-in duration-300 px-1"
         >
-          <h1 className="font-editorial text-3xl sm:text-4xl md:text-5xl font-medium tracking-tight text-munshi-foreground leading-tight">
+          <h1 className="font-editorial text-[1.75rem] sm:text-4xl md:text-5xl font-medium tracking-tight text-munshi-foreground leading-tight">
             {t(greeting.key, prefs.uiLang, greeting.params)}
           </h1>
           <p className="text-xs sm:text-sm text-munshi-muted max-w-md mx-auto font-sans leading-relaxed">

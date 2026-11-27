@@ -68,12 +68,12 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({ draft }) => {
   };
 
   return (
-    <div className="w-full flex flex-col items-center justify-start py-2 px-1 sm:px-3">
+    <div className="w-full flex flex-col items-center justify-start py-1.5 sm:py-2 px-1 sm:px-3">
       {/* Crisp Genuine A4 Paper Sheet (Archival bond paper resting on desk) */}
       <div
         id="munshi-document-preview"
         style={fontFamilyStyle}
-        className={`document-sheet w-full max-w-[820px] min-h-[520px] sm:min-h-[560px] rounded-[4px] border border-munshi-border bg-munshi-surface text-munshi-foreground p-8 sm:p-12 md:p-14 shadow-paper transition-all select-text ${leadingClass}`}
+        className={`document-sheet w-full max-w-[820px] min-h-[360px] sm:min-h-[520px] md:min-h-[560px] rounded-[4px] border border-munshi-border bg-munshi-surface text-munshi-foreground p-4 sm:p-10 md:p-14 shadow-paper transition-all select-text ${leadingClass}`}
       >
         {renderLayout()}
       </div>

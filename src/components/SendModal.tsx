@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
 import { buildMailtoUrl, buildGmailUrl } from '@/lib/mailto';
-import { exportToPdf } from '@/lib/pdf';
 import { t } from '@/lib/i18n';
 import {
   X,
@@ -13,12 +12,10 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Printer,
   ShieldCheck,
   ShieldAlert,
   FileText,
   AlertCircle,
-  HelpCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -110,13 +107,9 @@ export const SendModal: React.FC = () => {
     }
   };
 
-  const handleDownloadPdf = () => {
-    exportToPdf(draft.layout, draft.lang);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150">
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto scrollbar-thin rounded-2xl bg-munshi-surface p-6 shadow-modal border border-munshi-border animate-in zoom-in-95 duration-150 text-munshi-foreground">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 modal-backdrop animate-in fade-in duration-150">
+      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto scrollbar-thin rounded-2xl bg-munshi-surface p-4 sm:p-6 shadow-modal border border-munshi-border animate-in zoom-in-95 duration-150 text-munshi-foreground">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-munshi-border">
           <div className="flex items-center gap-2.5">
@@ -219,33 +212,16 @@ export const SendModal: React.FC = () => {
             </div>
           )}
 
-          {/* Hint to attach PDF */}
-          <div className="flex items-center gap-1.5 text-[11px] text-munshi-muted bg-munshi-surface-subtle p-2.5 rounded-xl border border-munshi-border">
-            <HelpCircle className="h-3.5 w-3.5 text-munshi-muted shrink-0" />
-            <span>{t('send.download_pdf_hint', prefs.uiLang)}</span>
-          </div>
-
           {/* Action buttons */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-munshi-border">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={copied ? <Check className="h-3.5 w-3.5 text-munshi-success" /> : <Copy className="h-3.5 w-3.5 text-munshi-muted" />}
-                onClick={handleCopyBody}
-              >
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Printer className="h-3.5 w-3.5 text-munshi-muted" />}
-                onClick={handleDownloadPdf}
-              >
-                <span>PDF</span>
-              </Button>
-            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={copied ? <Check className="h-3.5 w-3.5 text-munshi-success" /> : <Copy className="h-3.5 w-3.5 text-munshi-muted" />}
+              onClick={handleCopyBody}
+            >
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </Button>
 
             <div className="flex items-center gap-2">
               <Button

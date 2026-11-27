@@ -29,18 +29,18 @@ export const SideBySideEditor: React.FC<SideBySideEditorProps> = ({
   return (
     <div className="w-full space-y-4">
       {/* Top Split View Banner */}
-      <div className="flex items-center justify-between px-4 py-2.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs shadow-xs">
-        <div className="flex items-center gap-2">
-          <Split className="h-4 w-4 text-munshi-accent" />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 rounded-xl border border-munshi-border bg-munshi-surface text-xs shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+          <Split className="h-4 w-4 text-munshi-accent shrink-0" />
           <span className="font-semibold text-munshi-foreground">
             Side-by-Side Revision Comparison
           </span>
           <span className="text-munshi-muted">
-            (Comparing v{previousDraft?.version || 1} with v{currentDraft.version})
+            (v{previousDraft?.version || 1} vs v{currentDraft.version})
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {previousDraft && (
             <button
               type="button"

@@ -72,7 +72,7 @@ export const DocumentsScreen: React.FC = () => {
   });
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 select-none">
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 select-none">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-munshi-border pb-5">
         <div>
@@ -169,7 +169,7 @@ export const DocumentsScreen: React.FC = () => {
                     <h4 className="truncate text-sm font-semibold text-munshi-foreground group-hover:text-munshi-accent-strong">
                       {doc.title || 'Untitled Document'}
                     </h4>
-                    <div className="flex items-center gap-2 text-xs text-munshi-muted mt-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-munshi-muted mt-0.5">
                       <span>
                         {docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : doc.docType}
                       </span>
@@ -189,7 +189,7 @@ export const DocumentsScreen: React.FC = () => {
                     size="sm"
                     variant="ghost"
                     onClick={(e) => handleDelete(e, doc.id)}
-                    className="opacity-0 group-hover:opacity-100 text-munshi-muted hover:text-munshi-danger"
+                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-munshi-muted hover:text-munshi-danger"
                   >
                     <Trash2 className="h-4 w-4" />
                   </IconButton>

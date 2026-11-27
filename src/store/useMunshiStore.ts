@@ -18,6 +18,7 @@ const LOCAL_STORAGE_PREFS_KEY = `munshi_prefs_${STORE_VERSION}`;
 const LOCAL_STORAGE_PROFILE_KEY = `munshi_profile_${STORE_VERSION}`;
 const LOCAL_STORAGE_THEME_KEY = `munshi_theme_${STORE_VERSION}`;
 const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
+const LOCAL_STORAGE_VIEW_MODE_KEY = `munshi_view_mode_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
 
 export interface UserProfile {
@@ -265,7 +266,16 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
     showProfileModal: false,
 
     setActiveView: (view) => set({ activeView: view }),
-    setEditorViewMode: (mode) => set({ editorViewMode: mode }),
+    setEditorViewMode: (mode) => {
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_VIEW_MODE_KEY, mode);
+        } catch (e) {
+          console.error('Failed to persist editorViewMode', e);
+        }
+      }
+      set({ editorViewMode: mode });
+    },
 
     toggleSidebar: () =>
       set((state) => {
@@ -729,6 +739,17 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
       const isSidebarExpanded = loadInitialSidebar();
       const session = loadInitialSession();
       const accessCode = loadInitialAccessCode();
+      let editorViewMode: 'single' | 'side-by-side' = 'single';
+      if (typeof window !== 'undefined') {
+        try {
+          const savedMode = localStorage.getItem(LOCAL_STORAGE_VIEW_MODE_KEY);
+          if (savedMode === 'single' || savedMode === 'side-by-side') {
+            editorViewMode = savedMode;
+          }
+        } catch (e) {
+          console.error('Failed to load editorViewMode', e);
+        }
+      }
 
       if (typeof window !== 'undefined') {
         const isDark =
@@ -746,6 +767,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         userProfile: profile,
         theme,
         isSidebarExpanded,
+        editorViewMode,
         caseState: session.caseState,
         draft: session.draft,
         draftHistory: session.draft ? [session.draft] : [],

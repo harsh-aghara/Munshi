@@ -156,7 +156,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     'flex w-full items-center justify-between gap-2 rounded-xl border border-munshi-border bg-munshi-surface px-3 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent/30 active:scale-[0.99] transition-all duration-100 ease-out cursor-pointer shadow-2xs';
 
   return (
-    <div className={`relative inline-block ${className}`}>
+    <div className={`relative ${className.includes('w-') ? 'block' : 'inline-block'} ${className}`}>
       {/* Trigger Button */}
       <button
         ref={buttonRef}

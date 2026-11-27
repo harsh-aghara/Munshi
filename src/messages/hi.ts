@@ -177,12 +177,12 @@ const hiMessages: Record<string, string> = {
   "home.greeting_7": "अपना पत्र या आवेदन तैयार करें।",
 
   // Dynamic greetings - Personalized with {name}
-  "home.greeting_user_morning": "सुप्रभात, {name}। आज क्या लिखना है?",
-  "home.greeting_user_afternoon": "शुभ दोपहर, {name}। आज आपकी मेज पर क्या विषय है?",
-  "home.greeting_user_evening": "शुभ संध्या, {name}। आज किस विषय पर पत्र लिखना है?",
-  "home.greeting_user_welcome": "स्वागत है, {name}। आज क्या दस्तावेज़ तैयार करें?",
-  "home.greeting_user_thoughts": "नमस्ते, {name}। बताएं आपको क्या लिखना है।",
-  "home.greeting_user_ready": "हम तैयार हैं, {name}।",
+  "home.greeting_user_morning": "सुप्रभात, {name}।",
+  "home.greeting_user_afternoon": "शुभ दोपहर, {name}।",
+  "home.greeting_user_evening": "शुभ संध्या, {name}।",
+  "home.greeting_user_welcome": "स्वागत है, {name}।",
+  "home.greeting_user_thoughts": "नमस्ते, {name}।",
+  "home.greeting_user_ready": "तैयार हैं, {name}।",
 
   // Creative paired subtitles
   "home.subtitle_1": "अपनी भाषा में बोलें या लिखें। मुंशी आपके पत्र को सही प्रारूप और शैली में तैयार करता है।",

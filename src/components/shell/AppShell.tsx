@@ -18,6 +18,7 @@ import { NewCaseModal } from '@/components/NewCaseModal';
 import { StatusNotificationBar } from '@/components/StatusNotificationBar';
 import { UserProfileModal } from '@/components/profile/UserProfileModal';
 import { ShortcutsModal } from './ShortcutsModal';
+import { StudioCraftingOverlay } from '@/components/common/StudioCraftingOverlay';
 
 export const AppShell: React.FC = () => {
   const {
@@ -53,6 +54,35 @@ export const AppShell: React.FC = () => {
         return;
       }
 
+      // Ctrl+K / Cmd+K: Focus Sidebar Document Search
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('munshi:open-sidebar-search'));
+        return;
+      }
+
+      // Ctrl+1 / Cmd+1 & Ctrl+2 / Cmd+2: Quick jump to Studio / Active Editor
+      if ((e.ctrlKey || e.metaKey) && e.key === '1') {
+        e.preventDefault();
+        setActiveView('home');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '2') {
+        e.preventDefault();
+        setActiveView('editor');
+        return;
+      }
+
+      // Ctrl+Shift+M (or Ctrl+M on Windows/Linux): Toggle Voice Dictation Mic on active page
+      if (
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'm' || e.key === 'M')) ||
+        (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && (e.key === 'm' || e.key === 'M'))
+      ) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('munshi:toggle-mic'));
+        return;
+      }
+
       // Ctrl+Shift+D: Toggle Theme
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'd' || e.key === 'D')) {
         e.preventDefault();
@@ -74,7 +104,7 @@ export const AppShell: React.FC = () => {
           setShowShortcutsModal(true);
         } else if (e.key === '1') {
           setActiveView('home');
-        } else if (e.key === '2' && draft) {
+        } else if (e.key === '2') {
           setActiveView('editor');
         } else if (e.key === '3') {
           setActiveView('documents');
@@ -118,14 +148,14 @@ export const AppShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex bg-munshi-bg text-munshi-foreground selection:bg-munshi-accent selection:text-white transition-colors">
+    <div className="min-h-dvh h-dvh flex bg-munshi-bg text-munshi-foreground selection:bg-munshi-accent selection:text-white transition-colors overflow-x-clip">
       {/* 1. Desktop Left Navigation Rail */}
       <Sidebar />
 
       {/* 2. Main Studio Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0 h-full overflow-hidden">
         {activeView !== 'home' && activeView !== 'editor' && activeView !== 'capture' && activeView !== 'settings' && <TopBar />}
-        <main className={`flex-1 relative ${activeView === 'home' ? 'overflow-hidden flex flex-col justify-center' : activeView === 'editor' || activeView === 'capture' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'}`}>
+        <main className={`flex-1 relative min-h-0 ${activeView === 'home' ? 'overflow-y-auto flex flex-col' : activeView === 'editor' || activeView === 'capture' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'}`}>
           {renderActiveView()}
         </main>
       </div>
@@ -133,7 +163,8 @@ export const AppShell: React.FC = () => {
       {/* 3. Mobile Bottom Navigation */}
       <MobileNavigation />
 
-      {/* 4. Global Modals & System Alerts */}
+      {/* 4. Global Modals, Crafting Overlay & System Alerts */}
+      <StudioCraftingOverlay />
       <StatusNotificationBar />
       <AccessCodeModal />
       <SendModal />

@@ -285,27 +285,27 @@ const enMessages: Record<string, string> = {
   "home.input_placeholder": "My electricity bill jumped from ₹2,100 to ₹14,000 this month. I need to file a formal complaint to the Executive Engineer for meter inspection and bill revision.",
 
   // Dynamic greetings - General
-  "home.greeting_1": "What are you drafting today?",
-  "home.greeting_2": "Put your thoughts into words.",
-  "home.greeting_3": "Start a new document.",
+  "home.greeting_1": "What are we drafting?",
+  "home.greeting_2": "Speak or write.",
+  "home.greeting_3": "Start a draft.",
   "home.greeting_4": "Clear your desk.",
-  "home.greeting_5": "What letter do you need today?",
-  "home.greeting_6": "Speak your mind. We will handle the paperwork.",
-  "home.greeting_7": "Draft your letter or application.",
+  "home.greeting_5": "Draft a letter.",
+  "home.greeting_6": "Speak your mind.",
+  "home.greeting_7": "Ready to write.",
 
   // Dynamic greetings - Personalized with {name}
-  "home.greeting_user_morning": "Good morning, {name}. What shall we write today?",
-  "home.greeting_user_afternoon": "Good afternoon, {name}. What are you drafting today?",
-  "home.greeting_user_evening": "Good evening, {name}. What letter do you need tonight?",
-  "home.greeting_user_welcome": "Welcome back, {name}. What are we drafting?",
-  "home.greeting_user_thoughts": "Hello, {name}. Tell us what you need to write.",
-  "home.greeting_user_ready": "Ready when you are, {name}.",
+  "home.greeting_user_morning": "Good morning, {name}.",
+  "home.greeting_user_afternoon": "Good afternoon, {name}.",
+  "home.greeting_user_evening": "Good evening, {name}.",
+  "home.greeting_user_welcome": "Welcome back, {name}.",
+  "home.greeting_user_thoughts": "Hello, {name}.",
+  "home.greeting_user_ready": "Ready, {name}.",
 
   // Creative paired subtitles
-  "home.subtitle_1": "Speak or write in any Indian language. Munshi helps format and polish the letter.",
-  "home.subtitle_2": "Describe your situation in simple words. We will structure it with proper dates, addresses, and tone.",
-  "home.subtitle_3": "For official grievances, RTI requests, college applications, and routine paperwork.",
-  "home.subtitle_4": "No formal jargon needed. Just tell your story and get a ready-to-send letter.",
+  "home.subtitle_1": "Speak or write in any Indian language.",
+  "home.subtitle_2": "Simple words, formatted into an official draft.",
+  "home.subtitle_3": "For grievances, RTI requests, and formal letters.",
+  "home.subtitle_4": "Share your details. Munshi handles the structure.",
 
   // Rotating examples for composer placeholder
   "home.input_placeholder_1": "My electricity bill jumped from ₹2,100 to ₹14,000 this month. I need to file a formal complaint to the Executive Engineer for meter inspection and bill revision.",

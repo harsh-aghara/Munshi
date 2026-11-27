@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { DocumentCanvas } from './DocumentCanvas';
 import { PreDraftConsultation } from './PreDraftConsultation';
 import { FloatingCorrectionBar } from './FloatingCorrectionBar';
 import { SideBySideEditor } from './SideBySideEditor';
 import { VerifyTranslationDrawer } from './VerifyTranslationDrawer';
+import { CaseEvidenceDrawer } from './CaseEvidenceDrawer';
+import { UnfilledSlotsModal, type ExportActionType } from './UnfilledSlotsModal';
 import { getDocTypeById } from '@/config/doctypes';
 import { languages, getLanguageByCode } from '@/config/languages';
 import { getTonesForCategory, isToneAllowedForType } from '@/config/tones';
@@ -25,14 +27,17 @@ import {
   UserCheck,
   UserX,
   PenTool,
-  AlertCircle,
   Bookmark,
+  Send,
+  Layers,
+  Globe,
   X,
   PenLine,
   FileText,
   Clock,
   ArrowRight,
   Loader2,
+  Columns2,
 } from 'lucide-react';
 import { getSavedDocuments, type SavedDocument } from '@/lib/documents-storage';
 import { IconButton } from '@/components/ui/IconButton';
@@ -48,17 +53,17 @@ const EditorEmptyState: React.FC = () => {
   }, []);
 
   return (
-    <div className="w-full max-w-xl mx-auto min-h-[75vh] flex flex-col items-center justify-center text-center px-4 py-12 animate-in fade-in duration-200">
+    <div className="w-full max-w-xl mx-auto flex-1 flex flex-col items-center justify-center text-center px-4 py-2 animate-in fade-in duration-200">
       {/* Desk illustration / icon badge */}
-      <div className="w-14 h-14 rounded-2xl bg-munshi-surface border border-munshi-border shadow-xs flex items-center justify-center text-munshi-accent mb-5">
-        <PenTool className="w-6 h-6 stroke-[1.6]" />
+      <div className="w-12 h-12 rounded-2xl bg-munshi-surface border border-munshi-border shadow-xs flex items-center justify-center text-munshi-accent mb-4">
+        <PenTool className="w-5 h-5 stroke-[1.6]" />
       </div>
 
-      <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-munshi-foreground mb-2.5 tracking-tight">
+      <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-munshi-foreground mb-2 tracking-tight">
         Your writing desk is clear
       </h2>
 
-      <p className="text-xs sm:text-sm text-munshi-muted max-w-md mx-auto leading-relaxed mb-6 font-sans">
+      <p className="text-xs sm:text-sm text-munshi-muted max-w-md mx-auto leading-relaxed mb-5 font-sans">
         There is no active document on your desk right now. Dictate your thoughts or type in the studio to craft an authentic, structured draft, or resume a recent draft below.
       </p>
 
@@ -78,7 +83,7 @@ const EditorEmptyState: React.FC = () => {
 
       {/* Quick Access to Recent Drafts */}
       {savedDocs.length > 0 && (
-        <div className="w-full mt-10 pt-6 border-t border-munshi-border/80 text-left">
+        <div className="w-full mt-6 pt-5 border-t border-munshi-border/80 text-left">
           <div className="flex items-center justify-between mb-3 px-0.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-munshi-muted flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
@@ -148,37 +153,126 @@ export const EditorWorkspace: React.FC = () => {
     setError,
     setActiveView,
     editorViewMode,
+    setEditorViewMode,
     isPlayingTTS,
     setIsPlayingTTS,
     userProfile,
+    focusedEvidenceId,
     updateDraftBlock,
     commitDraftBlockEdit,
     setShowProfileModal,
+    setShowSendModal,
+    setShowLangChangeDialog,
     saveCurrentDraft,
     closeActiveDraft,
     openSavedDraft,
     resetNewCase,
+    undoDraft,
+    redoDraft,
   } = useMunshiStore();
 
   const [copied, setCopied] = useState(false);
   const [savedRecently, setSavedRecently] = useState(false);
   const [verifyDrawerOpen, setVerifyDrawerOpen] = useState(false);
+  const [evidenceDrawerOpen, setEvidenceDrawerOpen] = useState(false);
+  const [sidePanelWidth, setSidePanelWidth] = useState(420);
+  const [isResizingPanel, setIsResizingPanel] = useState(false);
   const [senderMode, setSenderMode] = useState<'profile' | 'custom' | null>(null);
-  const [confirmAction, setConfirmAction] = useState<'print' | 'download' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ExportActionType | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // Keyboard shortcut Ctrl+S / Cmd+S to save draft
+  // Scroll to top when transitioning from consultation/artifacts into a generated document
+  const hasDraftBlocks = Boolean(draft && draft.blocks.length > 0);
+  useEffect(() => {
+    if (hasDraftBlocks && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [hasDraftBlocks, draft?.caseId]);
+
+  // Side panel drag-to-resize handler (desktop md+)
+  useEffect(() => {
+    if (!isResizingPanel) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const nextWidth = Math.min(680, Math.max(320, window.innerWidth - e.clientX));
+      setSidePanelWidth(nextWidth);
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingPanel(false);
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizingPanel]);
+
+  // Open CaseEvidenceDrawer when a citation chip is clicked in EditableBlock
+  useEffect(() => {
+    if (focusedEvidenceId) {
+      setVerifyDrawerOpen(false);
+      setEvidenceDrawerOpen(true);
+    }
+  }, [focusedEvidenceId]);
+
+  // Editor Keyboard Shortcuts: Save (Ctrl+S), Print (Ctrl+P), Undo/Redo (Ctrl+Z / Ctrl+Shift+Z), Drawers (Ctrl+Shift+E / Ctrl+Shift+V)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (!draft) return;
+      const activeEl = document.activeElement;
+      const isInput =
+        activeEl?.tagName === 'INPUT' ||
+        activeEl?.tagName === 'TEXTAREA' ||
+        (activeEl as HTMLElement)?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (draft) {
-          handleSaveDraft();
+        handleSaveDraft();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handleInitiatePrint();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setVerifyDrawerOpen(false);
+        setEvidenceDrawerOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'v') {
+        if (showVerifyButton) {
+          e.preventDefault();
+          setEvidenceDrawerOpen(false);
+          setVerifyDrawerOpen((prev) => !prev);
+        }
+        return;
+      }
+
+      if (!isInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redoDraft();
+        } else {
+          undoDraft();
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [draft]);
+  }, [draft, undoDraft, redoDraft]);
 
   const handleSaveDraft = () => {
     if (!draft) return;
@@ -321,15 +415,24 @@ export const EditorWorkspace: React.FC = () => {
     }
   };
 
-  // Check if draft contains unfilled placeholder slots
-  const hasUnfilledBlankSlots = () => {
-    if (!draft) return false;
-    const slotRegex = /\[[^\]]+\]/;
-    return draft.blocks.some((b) => slotRegex.test(b.text));
+  // Extract unique unfilled placeholder slots [ ... ]
+  const getUnfilledBlankSlots = (): string[] => {
+    if (!draft) return [];
+    const slotRegex = /\[[^\]]+\]/g;
+    const found = new Set<string>();
+    for (const block of draft.blocks) {
+      const matches = block.text.match(slotRegex);
+      if (matches) {
+        for (const m of matches) {
+          found.add(m);
+        }
+      }
+    }
+    return Array.from(found);
   };
 
   const handleInitiateDownload = () => {
-    if (hasUnfilledBlankSlots()) {
+    if (getUnfilledBlankSlots().length > 0) {
       setConfirmAction('download');
     } else {
       executeDownload();
@@ -337,23 +440,24 @@ export const EditorWorkspace: React.FC = () => {
   };
 
   const handleInitiatePrint = () => {
-    if (hasUnfilledBlankSlots()) {
+    if (getUnfilledBlankSlots().length > 0) {
       setConfirmAction('print');
     } else {
       executePrint();
     }
   };
 
-  // Sender Profile Handlers
-  const handleUseMyProfile = () => {
-    if (!draft) return;
-    const sender = draft.blocks.find((b) => b.role === 'sender');
-    if (!userProfile.fullName) {
-      setShowProfileModal(true);
-      return;
+  const handleInitiateSend = () => {
+    if (getUnfilledBlankSlots().length > 0) {
+      setConfirmAction('send');
+    } else {
+      setShowSendModal(true);
     }
+  };
 
-    const formattedProfile = [
+  // Sender Profile Handlers
+  const buildFormattedProfile = () =>
+    [
       userProfile.fullName,
       userProfile.designation,
       userProfile.organization,
@@ -364,6 +468,16 @@ export const EditorWorkspace: React.FC = () => {
       .filter(Boolean)
       .join('\n');
 
+  const handleUseMyProfile = () => {
+    if (!draft) return;
+    const sender = draft.blocks.find((b) => b.role === 'sender');
+    if (!userProfile.fullName) {
+      setShowProfileModal(true);
+      return;
+    }
+
+    const formattedProfile = buildFormattedProfile();
+
     setSenderMode('profile');
     if (sender) {
       updateDraftBlock(sender.id, formattedProfile);
@@ -373,6 +487,14 @@ export const EditorWorkspace: React.FC = () => {
 
   const handleSwitchToCustom = () => {
     setSenderMode('custom');
+    if (!draft) return;
+    const sender = draft.blocks.find((b) => b.role === 'sender');
+    if (sender && sender.text.trim() === buildFormattedProfile().trim()) {
+      const placeholderSender =
+        '[Full Name of Applicant]\n[Postal Address]\n[Phone / Email]';
+      updateDraftBlock(sender.id, placeholderSender);
+      commitDraftBlockEdit(sender.id, placeholderSender);
+    }
   };
 
   // Tone switch
@@ -412,208 +534,118 @@ export const EditorWorkspace: React.FC = () => {
     }
   };
 
+  const isEmptyLanding =
+    (!draft || draft.blocks.length === 0) &&
+    !(caseState && (caseState.missing?.length ?? 0) > 0);
+
+  const isSidePanelOpen =
+    evidenceDrawerOpen || (verifyDrawerOpen && Boolean(draft && inputLangCode));
+
   return (
     <div
       id="editor-workspace"
-      className="relative flex flex-col h-full w-full overflow-hidden bg-munshi-bg transition-colors"
+      className="relative flex flex-row h-full w-full overflow-hidden bg-munshi-bg transition-colors"
     >
-      {/* 1. Single-Sheet Header Bar: Distraction-free, left title + right primary actions */}
-      <header className="relative py-2.5 px-4 sm:px-6 flex items-center justify-between border-b border-munshi-border bg-munshi-surface/95 backdrop-blur-md shrink-0 z-20 select-none">
-        {/* Left Side: Back button + Document Title + Version Tag (strictly hidden when v1) */}
-        <div className="flex items-center gap-2.5 min-w-0 max-w-[45%] sm:max-w-[50%]">
-          <IconButton
-            label="Back to Studio (Ctrl+1)"
-            size="sm"
-            variant="ghost"
-            onClick={() => setActiveView('home')}
-            className="text-munshi-muted hover:text-munshi-foreground shrink-0"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </IconButton>
-
-          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-            <h1
-              title={getChatTitle()}
-              className="font-editorial text-base sm:text-lg font-semibold text-munshi-foreground truncate shrink min-w-0"
-            >
-              {getChatTitle()}
-            </h1>
-
-            {/* Version indicator: Hide the version pill completely when only v1 exists */}
-            {draft && draft.version > 1 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
-                v{draft.version}
-              </span>
-            )}
-
-            {/* Non-disruptive Inline Live Status Pill (Zero Layout Shift) */}
-            {isLoading ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
-                title={loadingMessage || 'Working...'}
-              >
-                <Loader2 className="h-3 w-3 animate-spin text-munshi-accent shrink-0" />
-                <span className="truncate max-w-[130px] sm:max-w-[200px] md:max-w-xs text-[11px] font-medium">
-                  {loadingMessage || 'Updating...'}
-                </span>
-              </div>
-            ) : statusNotification ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-success-soft text-munshi-success border border-munshi-success/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
-                title={statusNotification.message}
-              >
-                <Check className="h-3 w-3 text-munshi-success shrink-0" />
-                <span className="truncate max-w-[130px] sm:max-w-[200px] md:max-w-xs text-[11px] font-semibold">
-                  {statusNotification.message}
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {/* Right Side: On-Demand Verify Drawer button + Clearly labelled primary actions */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* 2. On-Demand Verify Drawer Button (ONLY when inputLang differs from outputLang) */}
-          {draft && showVerifyButton && (
+      {/* 1. Main Canvas Area (Smoothly flexes side-by-side when Evidence or Verify panel opens on desktop) */}
+      <div
+        ref={scrollContainerRef}
+        className={`flex-1 min-w-0 px-4 sm:px-6 py-4 sm:py-6 relative flex flex-col transition-all duration-200 ease-out ${
+          isEmptyLanding ? 'overflow-hidden' : 'overflow-y-auto'
+        }`}
+      >
+        {/* Top Row: Back icon + Document/Chat Title (left) & Consistent HeaderControls (right) */}
+        <div className="w-full flex items-center justify-between gap-3 shrink-0 mb-4 sm:mb-6 select-none no-print">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => setVerifyDrawerOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-              title={`Verify translation against spoken ${inputLangDef?.nativeLabel || 'input language'}`}
+              onClick={() => {
+                if (draft) {
+                  saveCurrentDraft();
+                }
+                setActiveView('home');
+              }}
+              className="flex items-center justify-center h-8 w-8 rounded-lg text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shrink-0"
+              title="Back to Studio (Ctrl+1)"
+              aria-label="Back to Studio (Ctrl+1)"
             >
-              <Languages className="w-3.5 h-3.5 text-munshi-accent shrink-0" />
-              <span>Verify in {inputLangDef?.nativeLabel || inputLangDef?.label || 'Input Language'}</span>
+              <ArrowLeft className="h-4 w-4 shrink-0" />
             </button>
-          )}
 
-          {draft && draft.blocks.length > 0 && (
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              {/* Primary Action 1: [Listen] (Accent styling ONLY while TTS is actively playing) */}
-              <button
-                type="button"
-                onClick={handleToggleReadAloud}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shadow-2xs whitespace-nowrap ${
-                  isPlayingTTS
-                    ? 'border-munshi-accent bg-munshi-accent text-white font-semibold animate-pulse'
-                    : 'border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-foreground'
-                }`}
-                title="Read document aloud"
+            <div className="flex items-center gap-2 min-w-0 overflow-hidden flex-1">
+              <h1
+                title={getChatTitle()}
+                className="font-editorial text-base sm:text-lg font-semibold text-munshi-foreground truncate shrink min-w-0"
               >
-                {isPlayingTTS ? (
-                  <>
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 text-munshi-muted" />
-                    <span>Listen</span>
-                  </>
-                )}
-              </button>
+                {getChatTitle()}
+              </h1>
 
-              {/* Primary Action 2: [Copy] */}
-              <button
-                type="button"
-                onClick={handleCopyText}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                title="Copy full text to clipboard"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-munshi-success" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-munshi-muted" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
+              {/* Version indicator: Hide the version pill completely when only v1 exists */}
+              {draft && draft.version > 1 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
+                  v{draft.version}
+                </span>
+              )}
 
-              {/* Primary Action 3: [Download] */}
-              <button
-                type="button"
-                onClick={handleInitiateDownload}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                title="Download document (.txt)"
-              >
-                <Download className="w-3.5 h-3.5 text-munshi-muted" />
-                <span>Download</span>
-              </button>
-
-              {/* Primary Action 4: [Print] */}
-              <button
-                type="button"
-                onClick={handleInitiatePrint}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                title="Print document"
-              >
-                <Printer className="w-3.5 h-3.5 text-munshi-muted" />
-                <span>Print</span>
-              </button>
-
-              {/* Primary Action 5: [Save] */}
-              <button
-                type="button"
-                onClick={handleSaveDraft}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                title="Save draft to documents (Ctrl+S)"
-              >
-                {savedRecently ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-munshi-success" />
-                    <span>Saved</span>
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="w-3.5 h-3.5 text-munshi-muted" />
-                    <span>Save</span>
-                  </>
-                )}
-              </button>
-
-              {/* Action 6: [Close] */}
-              <button
-                type="button"
-                onClick={handleCloseDraft}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                title="Close draft and return to studio"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Close</span>
-              </button>
+              {/* Non-disruptive Inline Live Status Pill (Zero Layout Shift) */}
+              {isLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
+                  title={loadingMessage || 'Working...'}
+                >
+                  <Loader2 className="h-3 w-3 animate-spin text-munshi-accent shrink-0" />
+                  <span className="truncate max-w-[110px] sm:max-w-[200px] md:max-w-xs text-[11px] font-medium">
+                    {loadingMessage || 'Updating...'}
+                  </span>
+                </div>
+              ) : statusNotification ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-success-soft text-munshi-success border border-munshi-success/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
+                  title={statusNotification.message}
+                >
+                  <Check className="h-3 w-3 text-munshi-success shrink-0" />
+                  <span className="truncate max-w-[110px] sm:max-w-[200px] md:max-w-xs text-[11px] font-semibold">
+                    {statusNotification.message}
+                  </span>
+                </div>
+              ) : null}
             </div>
-          )}
-
-          {/* Theme & UI Language header controls */}
-          <div className="border-l border-munshi-border pl-2 ml-1">
-            <HeaderControls />
           </div>
-        </div>
-      </header>
 
-      {/* 2. Main Content Area */}
-      <div className="flex-1 overflow-y-auto px-2 sm:px-4 py-4 relative">
+          <HeaderControls className="shrink-0" />
+        </div>
         {caseState && (!draft || draft.blocks.length === 0) && (caseState.missing?.length ?? 0) > 0 ? (
           /* Pre-Drafting Follow-up Questions Consultation */
-          <PreDraftConsultation
-            onDraftGenerated={(newDraft) => setDraft(newDraft, true)}
-          />
+          <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <PreDraftConsultation
+              onDraftGenerated={(newDraft) => {
+                setDraft(newDraft, true);
+                scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+              }}
+            />
+          </div>
         ) : !draft || draft.blocks.length === 0 ? (
           /* Graceful, human-touch empty state */
           <EditorEmptyState />
         ) : (
           /* Active Document Studio: Default to ONE focused, distraction-free A4 sheet */
-          <div className="w-full max-w-[860px] mx-auto min-h-full flex flex-col items-center justify-start pb-24">
+          <div className="w-full max-w-[860px] mx-auto flex flex-col items-center justify-start pb-24 sm:pb-28 animate-in fade-in slide-in-from-bottom-2 duration-300">
             {editorViewMode === 'side-by-side' ? (
               /* Revision history diff view */
-              <div className="w-full">
+              <div className="w-full space-y-4">
+                <div className="w-full max-w-[820px] mx-auto flex items-center justify-end no-print">
+                  <button
+                    type="button"
+                    onClick={() => setEditorViewMode('single')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Columns2 className="w-3.5 h-3.5 text-munshi-accent" />
+                    <span>Back to Single Sheet</span>
+                  </button>
+                </div>
                 <SideBySideEditor
                   currentDraft={draft}
                   previousDraft={previousDraft}
@@ -621,25 +653,20 @@ export const EditorWorkspace: React.FC = () => {
               </div>
             ) : (
               <div className="w-full flex flex-col items-center justify-start">
-                {/* 3. Slim Utility Desk Strip ABOVE the paper sheet (Separate Chrome from Paper) */}
-                <div className="w-full max-w-[820px] mb-3 px-1 flex flex-wrap items-center justify-between gap-2 text-xs no-print select-none">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-munshi-muted flex items-center gap-1">
-                      <UserCheck className="w-3.5 h-3.5 text-munshi-accent" />
-                      <span>Sender Profile</span>
-                    </span>
-                    <span className="text-munshi-border text-xs">•</span>
+                {/* 2. Slim Utility Desk Strip ABOVE the paper sheet (Single line for every language) */}
+                <div className="w-full max-w-[820px] mb-3 px-0.5 flex flex-nowrap items-center justify-between gap-2 text-xs no-print select-none relative z-10 overflow-x-auto no-scrollbar">
+                  <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={handleUseMyProfile}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border whitespace-nowrap ${
                         senderMode === 'profile'
                           ? 'bg-munshi-accent text-white border-munshi-accent font-semibold shadow-2xs'
                           : 'bg-munshi-surface border-munshi-border text-munshi-foreground hover:bg-munshi-surface-subtle'
                       }`}
                       title="Fill sender details from your stored profile"
                     >
-                      <UserCheck className="h-3.5 w-3.5" />
+                      <UserCheck className="h-3.5 w-3.5 shrink-0" />
                       <span>
                         {userProfile.fullName
                           ? `Use Profile (${userProfile.fullName.split(' ')[0]})`
@@ -649,20 +676,20 @@ export const EditorWorkspace: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleSwitchToCustom}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border whitespace-nowrap ${
                         senderMode === 'custom'
                           ? 'bg-munshi-foreground text-munshi-surface border-munshi-foreground font-semibold shadow-2xs'
                           : 'bg-munshi-surface border-munshi-border text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle'
                       }`}
                       title="Write on behalf of someone else (e.g. client, friend, family)"
                     >
-                      <UserX className="h-3.5 w-3.5" />
+                      <UserX className="h-3.5 w-3.5 shrink-0" />
                       <span>On behalf of someone else</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {/* Writing Tone Selector in Utility Strip */}
+                  <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+                    {/* Writing Tone Selector */}
                     <SelectDropdown
                       value={prefs.tone && 'id' in prefs.tone ? prefs.tone.id : 'formal'}
                       options={availableTones.map((tDef) => ({
@@ -674,82 +701,266 @@ export const EditorWorkspace: React.FC = () => {
                       title="Writing Tone"
                       headerTitle="Writing Tone"
                       menuClassName="w-48"
-                      buttonClassName="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs capitalize"
+                      buttonClassName="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs capitalize whitespace-nowrap"
                     />
+
+                    {/* Document Language Translator */}
+                    <SelectDropdown
+                      value={draft.lang}
+                      options={languages.map((langDef) => ({
+                        value: langDef.code,
+                        label: langDef.nativeLabel,
+                        secondaryLabel: langDef.label,
+                      }))}
+                      onChange={(targetLang) => {
+                        if (targetLang && targetLang !== draft.lang) {
+                          setShowLangChangeDialog({ targetLang });
+                        }
+                      }}
+                      icon={<Globe className="h-3 w-3 text-munshi-accent" />}
+                      title="Document Language"
+                      headerTitle="Translate Document"
+                      menuAlign="right"
+                      menuClassName="w-56"
+                      buttonClassName="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                    />
+
+                    {/* Verify in Input Language (Conditional) */}
+                    {showVerifyButton && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEvidenceDrawerOpen(false);
+                          setVerifyDrawerOpen(true);
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                        title={`Verify translation against spoken ${inputLangDef?.nativeLabel || 'input language'} (Ctrl+Shift+V)`}
+                      >
+                        <Languages className="w-3.5 h-3.5 text-munshi-accent shrink-0" />
+                        <span>Verify in {inputLangDef?.nativeLabel || inputLangDef?.label || 'Input'}</span>
+                      </button>
+                    )}
+
+                    {/* Compare Diff Toggle (when revision history exists) */}
+                    {previousDraft && (
+                      <button
+                        type="button"
+                        onClick={() => setEditorViewMode('side-by-side')}
+                        className="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                        title="Compare with previous version (Ctrl+Shift+S)"
+                      >
+                        <Columns2 className="w-3.5 h-3.5 text-munshi-accent shrink-0" />
+                        <span>Compare</span>
+                      </button>
+                    )}
+
+                    {/* Case Evidence & Notes Drawer Toggle */}
+                    {(() => {
+                      const evidenceCount =
+                        (caseState?.docs?.length || 0) +
+                        (caseState?.segments?.length || 0);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVerifyDrawerOpen(false);
+                            setEvidenceDrawerOpen((prev) => !prev);
+                          }}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shadow-2xs whitespace-nowrap ${
+                            evidenceDrawerOpen
+                              ? 'border-munshi-accent bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
+                              : 'border-munshi-border bg-munshi-surface text-munshi-foreground hover:bg-munshi-surface-subtle'
+                          }`}
+                          title="Inspect attached bills, OCR facts, and audio transcript (Ctrl+Shift+E)"
+                        >
+                          <Layers className="w-3.5 h-3.5 text-munshi-accent shrink-0" />
+                          <span>
+                            {evidenceCount > 0 ? `Evidence (${evidenceCount})` : 'Evidence'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
                 {/* 4. Genuine Crisp A4 Paper Sheet (Archival stationery resting on desk) */}
                 <DocumentCanvas draft={draft} />
+
+                {/* 5. Icon-Only Document Action Bar: Centrally placed directly below the document */}
+                <div
+                  role="toolbar"
+                  aria-label="Document actions"
+                  className="mt-5 flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-xl border border-munshi-border bg-munshi-surface shadow-paper no-print select-none relative z-10"
+                >
+                  <button
+                    type="button"
+                    onClick={handleToggleReadAloud}
+                    aria-label={isPlayingTTS ? 'Stop reading aloud' : 'Listen to document'}
+                    title={isPlayingTTS ? 'Stop reading aloud' : 'Listen'}
+                    className={`flex items-center justify-center h-9 w-9 rounded-lg border transition-colors cursor-pointer ${
+                      isPlayingTTS
+                        ? 'border-munshi-accent bg-munshi-accent text-white animate-pulse'
+                        : 'border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground'
+                    }`}
+                  >
+                    {isPlayingTTS ? (
+                      <Square className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyText}
+                    aria-label={copied ? 'Copied to clipboard' : 'Copy document text'}
+                    title={copied ? 'Copied' : 'Copy'}
+                    className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check className="w-4 h-4 text-munshi-success" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleInitiateDownload}
+                    aria-label="Download document"
+                    title="Download (.txt)"
+                    className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleInitiatePrint}
+                    aria-label="Print document"
+                    title="Print (Ctrl+P)"
+                    className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveDraft}
+                    aria-label={savedRecently ? 'Saved to studio' : 'Save draft'}
+                    title={savedRecently ? 'Saved' : 'Save (Ctrl+S)'}
+                    className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
+                  >
+                    {savedRecently ? (
+                      <Check className="w-4 h-4 text-munshi-success" />
+                    ) : (
+                      <Bookmark className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <div className="h-5 w-px bg-munshi-border mx-0.5" />
+
+                  <button
+                    type="button"
+                    onClick={handleInitiateSend}
+                    aria-label="Send document"
+                    title="Send"
+                    className="flex items-center justify-center h-9 w-9 rounded-lg bg-munshi-primary text-munshi-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {/* 5. Bottom Refinement Bar (ZERO sparkle icons, 2-3 one-click chips) */}
-        {draft && draft.blocks.length > 0 && <FloatingCorrectionBar />}
+        {/* 6. Bottom Refinement Chat Box (Sticky, clean z-index below drawers z-40 & modals z-50) */}
+        {draft && draft.blocks.length > 0 && (
+          <div className="sticky bottom-2 sm:bottom-4 z-20 mx-auto w-full max-w-lg no-print">
+            <FloatingCorrectionBar />
+          </div>
+        )}
       </div>
 
-      {/* 2. On-Demand Verify Drawer beside the A4 sheet */}
-      {draft && inputLangCode && (
-        <VerifyTranslationDrawer
-          isOpen={verifyDrawerOpen}
-          onClose={() => setVerifyDrawerOpen(false)}
-          draft={draft}
-          inputLangCode={inputLangCode}
-        />
-      )}
-
-      {/* 4. Gentle Pre-Print / Pre-Download confirmation prompt for unfilled blank slots */}
-      {confirmAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-munshi-border bg-munshi-surface p-6 shadow-modal space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 p-2.5 text-amber-700 dark:text-amber-400">
-                <AlertCircle className="h-5 w-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-semibold text-munshi-foreground">
-                  Unfilled Placeholders Remaining
-                </h3>
-                <p className="text-xs text-munshi-muted leading-relaxed">
-                  Your document still contains placeholder slots (e.g.{' '}
-                  <span className="font-mono bg-munshi-surface-subtle px-1 py-0.5 rounded text-[11px]">
-                    [ ... ]
-                  </span>
-                  ). You can return to fill them in, or proceed with your{' '}
-                  {confirmAction} now.
-                </p>
-              </div>
+      {/* 2. Side-by-Side Resizable Panel (Desktop md+: sits beside editor; Mobile <md: clean overlay) */}
+      <div
+        style={{ '--panel-w': `${sidePanelWidth}px` } as React.CSSProperties}
+        className={`no-print overflow-hidden bg-munshi-surface shrink-0 ${
+          isResizingPanel ? '' : 'transition-[width,opacity] duration-200 ease-out'
+        } ${
+          isSidePanelOpen
+            ? 'fixed inset-y-0 right-0 z-[45] w-full max-w-[440px] shadow-modal md:static md:inset-auto md:z-auto md:shadow-none md:max-w-none md:w-[var(--panel-w)] md:border-l md:border-munshi-border opacity-100 flex flex-row h-full'
+            : 'w-0 opacity-0 pointer-events-none h-full'
+        }`}
+      >
+        {isSidePanelOpen && (
+          <>
+            {/* Drag-to-Resize Handle (Desktop md+) */}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize side panel"
+              aria-valuenow={sidePanelWidth}
+              aria-valuemin={320}
+              aria-valuemax={680}
+              tabIndex={0}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setIsResizingPanel(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  setSidePanelWidth((w) => Math.min(680, w + 24));
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  setSidePanelWidth((w) => Math.max(320, w - 24));
+                }
+              }}
+              title="Drag to resize panel (or use Left/Right arrows)"
+              className="hidden md:flex w-1.5 h-full cursor-col-resize items-center justify-center bg-transparent hover:bg-munshi-accent/30 active:bg-munshi-accent/50 transition-colors shrink-0 group focus:outline-none focus-visible:bg-munshi-accent/40"
+            >
+              <div className="h-8 w-0.5 rounded-full bg-munshi-border group-hover:bg-munshi-accent transition-colors" />
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-munshi-border">
-              <button
-                type="button"
-                onClick={() => setConfirmAction(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer"
-              >
-                Review Document
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const action = confirmAction;
-                  setConfirmAction(null);
-                  if (action === 'print') {
-                    executePrint();
-                  } else {
-                    executeDownload();
-                  }
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-munshi-foreground text-munshi-surface hover:opacity-90 text-xs font-semibold transition-opacity cursor-pointer shadow-xs"
-              >
-                {confirmAction === 'print' ? 'Print Anyway' : 'Download Anyway'}
-              </button>
+            <div className="flex-1 min-w-0 h-full flex flex-col">
+              {draft && inputLangCode && verifyDrawerOpen && (
+                <VerifyTranslationDrawer
+                  isOpen={verifyDrawerOpen}
+                  onClose={() => setVerifyDrawerOpen(false)}
+                  draft={draft}
+                  inputLangCode={inputLangCode}
+                />
+              )}
+
+              {evidenceDrawerOpen && (
+                <CaseEvidenceDrawer
+                  isOpen={evidenceDrawerOpen}
+                  onClose={() => setEvidenceDrawerOpen(false)}
+                />
+              )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
+
+      {/* 4. Gentle Pre-Print / Pre-Download / Pre-Send confirmation prompt for unfilled blank slots */}
+      <UnfilledSlotsModal
+        action={confirmAction}
+        slots={getUnfilledBlankSlots()}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={(action) => {
+          setConfirmAction(null);
+          if (action === 'print') {
+            executePrint();
+          } else if (action === 'download') {
+            executeDownload();
+          } else if (action === 'send') {
+            setShowSendModal(true);
+          }
+        }}
+      />
     </div>
   );
 };

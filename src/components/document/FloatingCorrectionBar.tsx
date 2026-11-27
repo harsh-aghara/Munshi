@@ -48,6 +48,16 @@ export const FloatingCorrectionBar: React.FC = () => {
     };
   }, []);
 
+  const toggleRecordingRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    const onGlobalToggleMic = () => {
+      toggleRecordingRef.current();
+    };
+    window.addEventListener('munshi:toggle-mic', onGlobalToggleMic);
+    return () => window.removeEventListener('munshi:toggle-mic', onGlobalToggleMic);
+  }, []);
+
   if (!draft) return null;
 
   // Toggle voice dictation for corrections
@@ -110,6 +120,8 @@ export const FloatingCorrectionBar: React.FC = () => {
       }
     }
   };
+
+  toggleRecordingRef.current = toggleRecording;
 
   const executeCorrection = async (textToRun: string) => {
     if (!textToRun.trim() || !draft) return;
@@ -278,43 +290,7 @@ export const FloatingCorrectionBar: React.FC = () => {
   };
 
   return (
-    <div className="sticky bottom-4 z-30 mx-auto w-full max-w-lg px-3 select-none">
-      {/* 5. Bottom Refinement Bar: 2-3 Subtle One-Click Refinement Chips (ZERO Sparkle Icons) */}
-      <div className="flex items-center justify-center gap-2 mb-2 no-scrollbar">
-        <button
-          type="button"
-          disabled={isExecuting}
-          onClick={() =>
-            executeCorrection('Make the tone more formal, dignified, and official')
-          }
-          className="px-3 py-1 rounded-full text-xs font-medium border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-all cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
-        >
-          More formal
-        </button>
-
-        <button
-          type="button"
-          disabled={isExecuting}
-          onClick={() =>
-            executeCorrection('Condense and shorten the document while retaining all essential facts')
-          }
-          className="px-3 py-1 rounded-full text-xs font-medium border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-all cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
-        >
-          Shorter
-        </button>
-
-        <button
-          type="button"
-          disabled={isExecuting}
-          onClick={() =>
-            executeCorrection('Adopt a respectful, polite tone and proper courteous closing')
-          }
-          className="px-3 py-1 rounded-full text-xs font-medium border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-all cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
-        >
-          Polite tone
-        </button>
-      </div>
-
+    <div className="mx-auto w-full max-w-lg select-none">
       <div className="rounded-xl border border-munshi-border bg-munshi-surface/98 backdrop-blur-md shadow-modal p-1.5 transition-all focus-within:border-munshi-accent focus-within:ring-1 focus-within:ring-munshi-accent/20">
         {/* Subtle Feedback Strip */}
         {feedback && (
