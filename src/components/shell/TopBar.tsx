@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
+import { ROUTES } from '@/lib/routes';
 import { t } from '@/lib/i18n';
 import { exportToPdf } from '@/lib/pdf';
 import { getDraftWordCount } from '@/lib/document-blocks';
@@ -29,9 +31,9 @@ import { IconButton } from '@/components/ui/IconButton';
 import { HeaderControls } from '@/components/common/HeaderControls';
 
 export const TopBar: React.FC = () => {
+  const router = useRouter();
   const {
     activeView,
-    setActiveView,
     draft,
     caseState,
     draftHistory,
@@ -100,6 +102,8 @@ export const TopBar: React.FC = () => {
         return t('nav.documents', prefs.uiLang);
       case 'templates':
         return t('nav.templates', prefs.uiLang);
+      case 'profile':
+        return t('nav.profile', prefs.uiLang);
       case 'settings':
         return t('settings.title', prefs.uiLang);
       default:
@@ -121,7 +125,7 @@ export const TopBar: React.FC = () => {
               label="Back to Studio (Ctrl+1)"
               size="sm"
               variant="ghost"
-              onClick={() => setActiveView('home')}
+              onClick={() => router.push(ROUTES.home)}
               className="text-munshi-muted hover:text-munshi-foreground shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -295,7 +299,7 @@ export const TopBar: React.FC = () => {
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setActiveView('home')}
+              onClick={() => router.push(ROUTES.home)}
               className="md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-munshi-foreground text-munshi-surface font-serif text-sm font-bold"
             >
               मु

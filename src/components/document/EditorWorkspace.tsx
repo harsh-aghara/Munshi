@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { Columns2 } from 'lucide-react';
 import { useMunshiStore } from '@/store/useMunshiStore';
+import { ROUTES } from '@/lib/routes';
 import { DocumentCanvas } from './DocumentCanvas';
 import { PreDraftConsultation } from './PreDraftConsultation';
 import { FloatingCorrectionBar } from './FloatingCorrectionBar';
@@ -26,6 +28,7 @@ import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-act
 import { t } from '@/lib/i18n';
 
 export const EditorWorkspace: React.FC = () => {
+  const router = useRouter();
   const {
     draft,
     setDraft,
@@ -39,7 +42,6 @@ export const EditorWorkspace: React.FC = () => {
     setEditorActivity,
     notifySuccess,
     setError,
-    setActiveView,
     editorViewMode,
     setEditorViewMode,
     isPlayingTTS,
@@ -327,7 +329,7 @@ export const EditorWorkspace: React.FC = () => {
           statusNotification={statusNotification}
           onBack={() => {
             if (draft) saveCurrentDraft();
-            setActiveView('home');
+            router.push(ROUTES.home);
           }}
         />
 

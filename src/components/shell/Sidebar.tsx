@@ -1,14 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import {
-  getSavedDocuments,
-  togglePinDocument,
-  type SavedDocument,
-} from '@/lib/documents-storage';
 import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
+import { ROUTES, getEditorHref } from '@/lib/routes';
 import {
   PenLine,
   Settings,
@@ -18,33 +15,35 @@ import {
   Pin,
   FileText,
   Trash2,
-  ExternalLink,
   Search,
   X,
+  Pencil,
+  LogIn,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
+  const router = useRouter();
   const {
     activeView,
-    setActiveView,
     draft,
-    caseState,
+    activeCaseId,
     isSidebarExpanded,
     toggleSidebar,
     setSidebarExpanded,
     userProfile,
-    setShowProfileModal,
+    authStatus,
+    authUser,
+    savedCases,
+    setShowSignInModal,
     prefs,
-    setDraft,
-    setCaseState,
-    openSavedDraft,
+    togglePinSavedDraft,
+    renameSavedDraft,
     deleteSavedDraft,
     saveCurrentDraft,
     closeActiveDraft,
     resetNewCase,
   } = useMunshiStore();
 
-  const [documents, setDocuments] = useState<SavedDocument[]>([]);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -64,25 +63,19 @@ export const Sidebar: React.FC = () => {
     return () => window.removeEventListener('munshi:open-sidebar-search', handleOpenSearch);
   }, [isSidebarExpanded, setSidebarExpanded]);
 
-  // Refresh saved documents on mount or view change
-  useEffect(() => {
-    const docs = getSavedDocuments();
-    setDocuments(docs);
-  }, [activeView, draft]);
-
   // Desktop default expansion: expanded by default on desktop (>=1280px) if >=1 draft exists
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const isDesktop = window.innerWidth >= 1280;
-      const docs = getSavedDocuments();
+      const hasDocs = authStatus === 'authenticated' && savedCases.length > 0;
       const hasStoredPreference = localStorage.getItem('munshi_sidebar_v4.0.0') !== null;
-      if (!hasStoredPreference && isDesktop && docs.length > 0 && !isSidebarExpanded) {
+      if (!hasStoredPreference && isDesktop && hasDocs && !isSidebarExpanded) {
         setSidebarExpanded(true);
       }
     }
-  }, [setSidebarExpanded, isSidebarExpanded]);
+  }, [setSidebarExpanded, isSidebarExpanded, authStatus, savedCases.length]);
 
-  const hasActiveSession = !!(draft || caseState);
+  const documents = authStatus === 'authenticated' ? savedCases : [];
 
   // Sorted documents: pinned first, then by updatedAt, filtered by searchQuery
   const recentDocs = useMemo(() => {
@@ -108,20 +101,33 @@ export const Sidebar: React.FC = () => {
 
   const handleTogglePin = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    const updated = togglePinDocument(id);
-    setDocuments(updated);
+    if (authStatus === 'authenticated') {
+      void togglePinSavedDraft(id);
+    }
   };
 
-  const handleOpenDoc = (doc: SavedDocument) => {
-    openSavedDraft(doc);
+  const handleRenameDoc = (e: React.MouseEvent, id: string, currentTitle: string) => {
+    e.stopPropagation();
+    const nextTitle = window.prompt('Rename document:', currentTitle);
+    if (nextTitle && nextTitle.trim() && nextTitle.trim() !== currentTitle) {
+      void renameSavedDraft(id, nextTitle.trim());
+    }
+  };
+
+  const handleOpenDoc = (doc: (typeof recentDocs)[number]) => {
+    if (authStatus === 'authenticated') {
+      router.push(ROUTES.draft(doc.id));
+    }
   };
 
   const handleDeleteDoc = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    const confirmed = window.confirm('Delete this saved document?');
-    if (confirmed) {
-      const remaining = deleteSavedDraft(id);
-      setDocuments(remaining);
+    if (window.confirm('Delete this saved document?')) {
+      const isCurrent = activeCaseId === id || draft?.caseId === id;
+      deleteSavedDraft(id);
+      if (isCurrent) {
+        router.push(ROUTES.home);
+      }
     }
   };
 
@@ -132,7 +138,7 @@ export const Sidebar: React.FC = () => {
     } else {
       resetNewCase();
     }
-    setActiveView('home');
+    router.push(ROUTES.home);
   };
 
   const handleAsideClick = (e: React.MouseEvent) => {
@@ -150,7 +156,7 @@ export const Sidebar: React.FC = () => {
     if (!isSidebarExpanded) {
       setSidebarExpanded(true);
     } else {
-      setActiveView('home');
+      router.push(ROUTES.home);
     }
   };
 
@@ -256,7 +262,7 @@ export const Sidebar: React.FC = () => {
           {/* Active Editor */}
           <button
             type="button"
-            onClick={() => setActiveView('editor')}
+            onClick={() => router.push(getEditorHref(activeCaseId))}
             title={draft ? t('nav.active_editor', prefs.uiLang) : t('nav.active_editor', prefs.uiLang)}
             aria-label={draft ? t('nav.active_editor', prefs.uiLang) : t('nav.active_editor', prefs.uiLang)}
             className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full relative ${
@@ -290,7 +296,7 @@ export const Sidebar: React.FC = () => {
           {/* Settings */}
           <button
             type="button"
-            onClick={() => setActiveView('settings')}
+            onClick={() => router.push(ROUTES.settings)}
             title={t('nav.settings', prefs.uiLang)}
             aria-label={t('nav.settings', prefs.uiLang)}
             className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full ${
@@ -364,7 +370,7 @@ export const Sidebar: React.FC = () => {
               ) : (
                 recentDocs.map((doc) => {
                   const docTypeDef = getDocTypeById(doc.docType);
-                  const isCurrent = draft?.caseId === doc.id;
+                  const isCurrent = activeCaseId === doc.id || draft?.caseId === doc.id;
                   return (
                     <div
                       key={doc.id}
@@ -391,8 +397,19 @@ export const Sidebar: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Action buttons: Pin & Delete */}
+                      {/* Action buttons: Rename, Pin & Delete */}
                       <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {authStatus === 'authenticated' && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleRenameDoc(e, doc.id, doc.title || 'Untitled')}
+                            title="Rename"
+                            className="p-1 rounded-md text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface transition-all cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+
                         {/* Pin Button */}
                         <button
                           type="button"
@@ -444,31 +461,65 @@ export const Sidebar: React.FC = () => {
         />
       )}
 
-      {/* 3. Footer: Sender Profile */}
+      {/* 3. Footer: Account / Sender Profile */}
       <div className="flex flex-col gap-2 w-full pt-3 border-t border-munshi-border shrink-0">
-        <button
-          type="button"
-          onClick={() => setShowProfileModal(true)}
-          title={hasProfile ? userProfile.fullName : t('nav.profile', prefs.uiLang)}
-          aria-label={hasProfile ? userProfile.fullName : t('nav.profile', prefs.uiLang)}
-          className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full text-munshi-muted hover:bg-munshi-surface-subtle hover:text-munshi-foreground ${
-            isSidebarExpanded ? 'px-3 py-2 gap-2.5 justify-start text-left' : 'h-10 w-10 justify-center mx-auto'
-          }`}
-        >
-          <div className="h-7 w-7 rounded-lg bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center font-bold text-xs shrink-0">
-            {hasProfile ? userProfile.fullName.charAt(0).toUpperCase() : <User className="h-3.5 w-3.5" />}
-          </div>
-          {isSidebarExpanded && (
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-semibold text-munshi-foreground truncate">
-                {hasProfile ? userProfile.fullName : t('nav.profile', prefs.uiLang)}
-              </div>
-              <div className="text-[10px] text-munshi-muted truncate">
-                {hasProfile ? userProfile.designation || userProfile.email || 'Configured' : 'Set your details'}
-              </div>
+        {authStatus !== 'authenticated' ? (
+          <button
+            type="button"
+            onClick={() => setShowSignInModal(true)}
+            title="Sign in with Google"
+            aria-label="Sign in with Google"
+            className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full text-munshi-accent-strong hover:bg-munshi-accent-soft ${
+              isSidebarExpanded ? 'px-3 py-2 gap-2.5 justify-start text-left' : 'h-10 w-10 justify-center mx-auto'
+            }`}
+          >
+            <div className="h-7 w-7 rounded-lg bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center shrink-0">
+              <LogIn className="h-3.5 w-3.5" />
             </div>
-          )}
-        </button>
+            {isSidebarExpanded && (
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-semibold text-munshi-foreground truncate">
+                  Sign in
+                </div>
+                <div className="text-[10px] text-munshi-muted truncate">
+                  Sync drafts with Google
+                </div>
+              </div>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => router.push(ROUTES.profile)}
+            title={hasProfile ? userProfile.fullName : authUser?.name || t('nav.profile', prefs.uiLang)}
+            aria-label={hasProfile ? userProfile.fullName : authUser?.name || t('nav.profile', prefs.uiLang)}
+            className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full ${
+              activeView === 'profile'
+                ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
+                : 'text-munshi-muted hover:bg-munshi-surface-subtle hover:text-munshi-foreground'
+            } ${
+              isSidebarExpanded ? 'px-3 py-2 gap-2.5 justify-start text-left' : 'h-10 w-10 justify-center mx-auto'
+            }`}
+          >
+            <div className="h-7 w-7 rounded-lg bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center font-bold text-xs shrink-0">
+              {hasProfile
+                ? userProfile.fullName.charAt(0).toUpperCase()
+                : authUser?.name
+                  ? authUser.name.charAt(0).toUpperCase()
+                  : <User className="h-3.5 w-3.5" />}
+            </div>
+            {isSidebarExpanded && (
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-semibold text-munshi-foreground truncate">
+                  {hasProfile ? userProfile.fullName : authUser?.name || t('nav.profile', prefs.uiLang)}
+                </div>
+                <div className="text-[10px] text-munshi-muted truncate">
+                  {userProfile.email || authUser?.email || 'Set sender details'}
+                </div>
+              </div>
+            )}
+          </button>
+        )}
       </div>
 
     </aside>

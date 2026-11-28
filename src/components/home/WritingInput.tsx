@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { MunshiApiClient } from '@/lib/api-client';
+import { ROUTES } from '@/lib/routes';
 import { VoiceRecorder, formatTime } from '@/lib/audio';
 import { getDocTypeById, docTypes } from '@/config/doctypes';
 import { detectScriptLanguage } from '@/config/languages';
@@ -56,11 +58,13 @@ const ROTATING_PLACEHOLDERS = [
 ];
 
 export const WritingInput: React.FC = () => {
+  const router = useRouter();
   const {
     caseState,
+    authStatus,
+    setShowSignInModal,
     setCaseState,
     setDraft,
-    setActiveView,
     setActivePhoneTab,
     prefs,
     setPrefs,
@@ -209,6 +213,10 @@ export const WritingInput: React.FC = () => {
         setIsTranscribingAudio(false);
       }
     } else {
+      if (authStatus === 'unauthenticated') {
+        setShowSignInModal(true);
+        return;
+      }
       try {
         const recorder = new VoiceRecorder();
         await recorder.start();
@@ -238,6 +246,10 @@ export const WritingInput: React.FC = () => {
 
   // Core document validation and OCR processing
   const processFile = async (rawFile: File) => {
+    if (authStatus === 'unauthenticated') {
+      setShowSignInModal(true);
+      return;
+    }
     setFileValidationError(null);
     if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
 
@@ -343,6 +355,10 @@ export const WritingInput: React.FC = () => {
   // Submit and stream to AI draft with full-screen editorial crafting overlay
   const handleContinue = async () => {
     if (!promptText.trim() && !attachedDoc && !caseState?.segments?.length) return;
+    if (authStatus === 'unauthenticated') {
+      setShowSignInModal(true);
+      return;
+    }
 
     try {
       setIsProcessing(true);
@@ -393,7 +409,7 @@ export const WritingInput: React.FC = () => {
 
       if ((understoodCase.missing?.length ?? 0) > 0) {
         setDraft(null);
-        setActiveView('editor');
+        router.push(ROUTES.editor);
         setActivePhoneTab('document');
         return;
       }
@@ -407,7 +423,7 @@ export const WritingInput: React.FC = () => {
       setLoading(false);
       setIsProcessing(false);
       setDraft(initialDraft, false);
-      setActiveView('editor');
+      router.push(ROUTES.editor);
       setActivePhoneTab('document');
 
       const { draft: finalDraft, aborted } = await runDraftStreamWithActivity({
