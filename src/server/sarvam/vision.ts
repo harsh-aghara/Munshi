@@ -10,6 +10,8 @@ import { sarvamFetch } from './client';
 import { extractContactsFromText } from '../extract';
 import type { Contact, Fact } from '@/contracts';
 import { AppError } from '../errors';
+import { log } from '../logger';
+import { sanitizeOcrMarkdown } from '../text-budget';
 import zlib from 'node:zlib';
 
 export type AllowedFileType = 'pdf' | 'png' | 'jpeg';
@@ -83,7 +85,66 @@ function findLastBytes(haystack: Uint8Array, needle: Uint8Array): number {
 }
 
 /**
- * Extracts markdown files from Sarvam Doc AI ZIP output in memory.
+ * Extracts and sanitizes Markdown from Sarvam Doc AI download bytes (ZIP archive or text payload).
+ */
+export function extractMarkdownFromVisionPayload(
+  fileBytes: Uint8Array,
+  contentType = '',
+): string {
+  let rawMarkdown = '';
+
+  const isZip =
+    fileBytes.length > 4 &&
+    new DataView(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength).getUint32(0, true) === 0x04034b50;
+
+  if (isZip) {
+    const extracted = parseZipInMem(fileBytes);
+    const mdEntries = Object.entries(extracted)
+      .filter(([name, text]) => name.toLowerCase().endsWith('.md') && text.trim().length > 0)
+      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+
+    const combinedDoc = mdEntries.find(([name]) => /(^|\/)document\.md$/i.test(name));
+    rawMarkdown = combinedDoc
+      ? combinedDoc[1]
+      : mdEntries.map(([, text]) => text.trim()).join('\n\n');
+  } else {
+    const ct = contentType.toLowerCase();
+    const isBinary =
+      ct.startsWith('image/') ||
+      ct.includes('application/pdf') ||
+      ct.includes('application/octet-stream');
+    if (isBinary) {
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        `Unexpected binary document parser response (${contentType}).`,
+      );
+    }
+
+    const decoded = new TextDecoder('utf-8').decode(fileBytes);
+    if (ct.includes('application/json')) {
+      try {
+        const parsed = JSON.parse(decoded) as Record<string, unknown>;
+        const candidate = parsed.markdown ?? parsed.text ?? parsed.content;
+        rawMarkdown = typeof candidate === 'string' ? candidate : decoded;
+      } catch {
+        rawMarkdown = decoded;
+      }
+    } else {
+      rawMarkdown = decoded;
+    }
+  }
+
+  const sanitized = sanitizeOcrMarkdown(rawMarkdown);
+  if (rawMarkdown.length > sanitized.length) {
+    log.warn(`Sanitized oversized OCR markdown output (originalChars=${rawMarkdown.length}, finalChars=${sanitized.length})`, {
+      route: '/api/vision',
+    });
+  }
+  return sanitized;
+}
+
+/**
+ * Extracts files from Sarvam Doc AI ZIP output in memory.
  */
 function parseZipInMem(bytes: Uint8Array): Record<string, string> {
   const files: Record<string, string> = {};
@@ -239,18 +300,10 @@ export async function startVisionJob(
       }
 
       const fileBytes = new Uint8Array(await fileRes.arrayBuffer());
-      let markdown = '';
-
-      if (
-        fileBytes.length > 4 &&
-        new DataView(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength).getUint32(0, true) === 0x04034b50
-      ) {
-        const extracted = parseZipInMem(fileBytes);
-        const mdEntry = Object.entries(extracted).find(([name]) => name.endsWith('.md'));
-        markdown = mdEntry ? mdEntry[1] : '';
-      } else {
-        markdown = new TextDecoder('utf-8').decode(fileBytes);
-      }
+      const markdown = extractMarkdownFromVisionPayload(
+        fileBytes,
+        fileRes.headers.get('content-type') || '',
+      );
 
       const pageCount = statusData.usage?.pages_total || 1;
       if (pageCount > 10) {
