@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LogIn, LogOut, Trash2 } from 'lucide-react';
-import { useMunshiStore } from '@/store/useMunshiStore';
+import { useMunshiStore, type UserProfile } from '@/store/useMunshiStore';
 import { deleteUser } from '@/lib/auth-client';
 import { t } from '@/lib/i18n';
 import { ROUTES } from '@/lib/routes';
@@ -23,6 +23,7 @@ export const ProfileScreen: React.FC = () => {
     userProfile,
     setUserProfile,
     saveUserProfile,
+    notifySuccess,
     setShowSignInModal,
     signOutUser,
   } = useMunshiStore();
@@ -49,6 +50,14 @@ export const ProfileScreen: React.FC = () => {
     } finally {
       setIsDeletingAccount(false);
     }
+  };
+
+  const handleSaveProfile = async (profile: UserProfile): Promise<boolean> => {
+    const ok = await saveUserProfile(profile);
+    if (ok) {
+      notifySuccess('Sender profile saved');
+    }
+    return ok;
   };
 
   const handleClearProfile = () => {
@@ -96,8 +105,9 @@ export const ProfileScreen: React.FC = () => {
             <ProfileForm
               initialProfile={userProfile}
               submitLabel={t('app.save', prefs.uiLang) || 'Save'}
+              savingLabel={t('app.saving', prefs.uiLang) || 'Saving...'}
               savedLabel={t('app.saved', prefs.uiLang) || 'Saved'}
-              onSave={saveUserProfile}
+              onSave={handleSaveProfile}
               leftAction={
                 userProfile.fullName && authStatus !== 'authenticated' ? (
                   <button

@@ -11,6 +11,8 @@ const mrMessages: Record<string, string> = {
   "app.retry": "पुन्हा प्रयत्न करा",
   "app.loading": "कृपया प्रतीक्षा करा...",
   "app.save": "जतन करा",
+  "app.saving": "जतन होत आहे...",
+  "app.saved": "जतन झाले",
   "app.close": "बंद करा",
 
   "setup.writing_type": "लेखनाचा प्रकार",

@@ -11,6 +11,8 @@ const enMessages: Record<string, string> = {
   "app.retry": "Retry",
   "app.loading": "Loading...",
   "app.save": "Save",
+  "app.saving": "Saving...",
+  "app.saved": "Saved",
   "app.close": "Close",
 
   "setup.writing_type": "Writing type",
