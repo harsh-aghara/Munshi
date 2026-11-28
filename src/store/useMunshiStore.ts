@@ -508,6 +508,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
         c.id === caseId ? { ...c, title: updated.title, isTitleCustom: true, updatedAt: updated.updatedAt } : c,
       ),
     }));
+    get().notifySuccess('Document renamed');
   },
 
   togglePinSavedDraft: async (caseId) => {

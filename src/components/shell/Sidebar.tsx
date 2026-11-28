@@ -6,6 +6,7 @@ import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import { ROUTES, getEditorHref } from '@/lib/routes';
+import { InlineRenameInput } from '@/components/common/InlineRenameInput';
 import {
   PenLine,
   Settings,
@@ -47,6 +48,7 @@ export const Sidebar: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [renamingDocId, setRenamingDocId] = useState<string | null>(null);
 
   // Listen for Ctrl+K / Cmd+K global shortcut to open sidebar document search
   useEffect(() => {
@@ -106,12 +108,14 @@ export const Sidebar: React.FC = () => {
     }
   };
 
-  const handleRenameDoc = (e: React.MouseEvent, id: string, currentTitle: string) => {
+  const handleRenameDocStart = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    const nextTitle = window.prompt('Rename document:', currentTitle);
-    if (nextTitle && nextTitle.trim() && nextTitle.trim() !== currentTitle) {
-      void renameSavedDraft(id, nextTitle.trim());
-    }
+    setRenamingDocId(id);
+  };
+
+  const handleRenameDocConfirm = async (id: string, nextTitle: string) => {
+    await renameSavedDraft(id, nextTitle);
+    setRenamingDocId(null);
   };
 
   const handleOpenDoc = (doc: (typeof recentDocs)[number]) => {
@@ -384,9 +388,18 @@ export const Sidebar: React.FC = () => {
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <FileText className={`h-3.5 w-3.5 shrink-0 ${doc.isPinned ? 'text-munshi-accent' : 'text-munshi-muted'}`} />
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs truncate font-medium">
-                            {doc.title || 'Untitled'}
-                          </p>
+                          {renamingDocId === doc.id ? (
+                            <InlineRenameInput
+                              initialValue={doc.title || 'Untitled'}
+                              size="sm"
+                              onConfirm={(nextTitle) => handleRenameDocConfirm(doc.id, nextTitle)}
+                              onCancel={() => setRenamingDocId(null)}
+                            />
+                          ) : (
+                            <p className="text-xs truncate font-medium">
+                              {doc.title || 'Untitled'}
+                            </p>
+                          )}
                           <div className="flex items-center gap-1.5 text-[10px] text-munshi-muted">
                             <span className="truncate">
                               {docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : doc.docType}
@@ -398,42 +411,44 @@ export const Sidebar: React.FC = () => {
                       </div>
 
                       {/* Action buttons: Rename, Pin & Delete */}
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {authStatus === 'authenticated' && (
+                      {renamingDocId !== doc.id && (
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          {authStatus === 'authenticated' && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleRenameDocStart(e, doc.id)}
+                              title="Rename"
+                              className="p-1 rounded-md text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface transition-all cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+
+                          {/* Pin Button */}
                           <button
                             type="button"
-                            onClick={(e) => handleRenameDoc(e, doc.id, doc.title || 'Untitled')}
-                            title="Rename"
-                            className="p-1 rounded-md text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface transition-all cursor-pointer"
+                            onClick={(e) => handleTogglePin(e, doc.id)}
+                            title={doc.isPinned ? 'Unpin' : 'Pin to top'}
+                            className={`p-1 rounded-md transition-all cursor-pointer ${
+                              doc.isPinned
+                                ? 'text-munshi-accent !opacity-100'
+                                : 'text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface'
+                            }`}
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pin className={`h-3 w-3 ${doc.isPinned ? 'fill-current' : ''}`} />
                           </button>
-                        )}
 
-                        {/* Pin Button */}
-                        <button
-                          type="button"
-                          onClick={(e) => handleTogglePin(e, doc.id)}
-                          title={doc.isPinned ? 'Unpin' : 'Pin to top'}
-                          className={`p-1 rounded-md transition-all cursor-pointer ${
-                            doc.isPinned
-                              ? 'text-munshi-accent !opacity-100'
-                              : 'text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface'
-                          }`}
-                        >
-                          <Pin className={`h-3 w-3 ${doc.isPinned ? 'fill-current' : ''}`} />
-                        </button>
-
-                        {/* Delete Button */}
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteDoc(e, doc.id)}
-                          title="Delete document"
-                          className="p-1 rounded-md text-munshi-muted hover:text-red-500 hover:bg-munshi-surface transition-all cursor-pointer"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
+                          {/* Delete Button */}
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteDoc(e, doc.id)}
+                            title="Delete document"
+                            className="p-1 rounded-md text-munshi-muted hover:text-red-500 hover:bg-munshi-surface transition-all cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })
