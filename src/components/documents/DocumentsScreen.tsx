@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { IconButton } from '@/components/ui/IconButton';
+import { InlineRenameInput } from '@/components/common/InlineRenameInput';
 
 export const DocumentsScreen: React.FC = () => {
   const router = useRouter();
@@ -34,6 +35,7 @@ export const DocumentsScreen: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLayout, setSelectedLayout] = useState<string>('all');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
@@ -48,12 +50,14 @@ export const DocumentsScreen: React.FC = () => {
     }
   };
 
-  const handleRename = (e: React.MouseEvent, id: string, currentTitle: string) => {
+  const handleRenameStart = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    const nextTitle = window.prompt('Rename document:', currentTitle);
-    if (nextTitle && nextTitle.trim() && nextTitle.trim() !== currentTitle) {
-      void renameSavedDraft(id, nextTitle.trim());
-    }
+    setRenamingId(id);
+  };
+
+  const handleRenameConfirm = async (id: string, nextTitle: string) => {
+    await renameSavedDraft(id, nextTitle);
+    setRenamingId(null);
   };
 
   const formatDate = (isoString: string) => {
@@ -195,14 +199,23 @@ export const DocumentsScreen: React.FC = () => {
                 onClick={() => router.push(ROUTES.draft(doc.id))}
                 className="group flex items-center justify-between p-4 hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-munshi-surface-subtle text-munshi-accent-strong group-hover:bg-munshi-accent-soft">
                     <FileText className="h-5 w-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h4 className="truncate text-sm font-semibold text-munshi-foreground group-hover:text-munshi-accent-strong">
-                      {doc.title || 'Untitled Document'}
-                    </h4>
+                  <div className="min-w-0 flex-1">
+                    {renamingId === doc.id ? (
+                      <InlineRenameInput
+                        initialValue={doc.title || 'Untitled Document'}
+                        size="md"
+                        onConfirm={(nextTitle) => handleRenameConfirm(doc.id, nextTitle)}
+                        onCancel={() => setRenamingId(null)}
+                      />
+                    ) : (
+                      <h4 className="truncate text-sm font-semibold text-munshi-foreground group-hover:text-munshi-accent-strong">
+                        {doc.title || 'Untitled Document'}
+                      </h4>
+                    )}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-munshi-muted mt-0.5">
                       <span>
                         {docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : doc.docType}
@@ -222,7 +235,7 @@ export const DocumentsScreen: React.FC = () => {
                     label="Rename document"
                     size="sm"
                     variant="ghost"
-                    onClick={(e) => handleRename(e, doc.id, doc.title || 'Untitled Document')}
+                    onClick={(e) => handleRenameStart(e, doc.id)}
                     className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-munshi-muted hover:text-munshi-foreground"
                   >
                     <Pencil className="h-4 w-4" />
