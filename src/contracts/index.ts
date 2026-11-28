@@ -395,3 +395,70 @@ export type RecipientRequest = z.infer<typeof RecipientRequestSchema>;
 
 export const RecipientResponseSchema = LookupResultSchema;
 export type RecipientResponse = LookupResult;
+
+// ── Persistent Cases & Profile ──────────────────────────────────────────────
+
+export const UserProfileSchema = z.object({
+  fullName: z.string().max(160),
+  email: z.string().max(160),
+  phone: z.string().max(40),
+  address: z.string().max(500),
+  designation: z.string().max(160).optional(),
+  organization: z.string().max(160).optional(),
+});
+export type UserProfileContract = z.infer<typeof UserProfileSchema>;
+
+export const ThemeModeSchema = z.enum(['light', 'dark', 'system']);
+export const EditorViewModeSchema = z.enum(['single', 'side-by-side']);
+
+export const ProfileSyncSchema = z.object({
+  userProfile: UserProfileSchema,
+  prefs: PrefsSchema,
+  theme: ThemeModeSchema,
+  editorViewMode: EditorViewModeSchema,
+});
+export type ProfileSync = z.infer<typeof ProfileSyncSchema>;
+
+export const UpdateProfileRequestSchema = z.object({
+  userProfile: UserProfileSchema.partial().optional(),
+  prefs: PrefsSchema.partial().optional(),
+  theme: ThemeModeSchema.optional(),
+  editorViewMode: EditorViewModeSchema.optional(),
+});
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
+export const CaseSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  isTitleCustom: z.boolean(),
+  docType: DocTypeIdSchema,
+  layout: LayoutSchema,
+  lang: LangSchema,
+  wordCount: z.number(),
+  isPinned: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CaseSummary = z.infer<typeof CaseSummarySchema>;
+
+export const CaseDetailSchema = CaseSummarySchema.extend({
+  draft: DraftSchema,
+  caseState: CaseStateSchema.nullable().optional(),
+});
+export type CaseDetail = z.infer<typeof CaseDetailSchema>;
+
+export const CreateCaseRequestSchema = z.object({
+  draft: DraftSchema,
+  caseState: CaseStateSchema.nullable().optional(),
+  title: z.string().min(1).max(160).optional(),
+  isPinned: z.boolean().optional(),
+});
+export type CreateCaseRequest = z.infer<typeof CreateCaseRequestSchema>;
+
+export const UpdateCaseRequestSchema = z.object({
+  title: z.string().min(1).max(160).optional(),
+  isPinned: z.boolean().optional(),
+  draft: DraftSchema.optional(),
+  caseState: CaseStateSchema.nullable().optional(),
+});
+export type UpdateCaseRequest = z.infer<typeof UpdateCaseRequestSchema>;
