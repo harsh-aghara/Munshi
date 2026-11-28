@@ -72,43 +72,61 @@ export function getVisionJob(jobId: string): VisionJobState | undefined {
   return jobs.get(jobId);
 }
 
-/**
- * Helper to extract markdown files from Sarvam Doc AI zip output in memory without external dependencies.
- */
-function parseZipInMem(buf: Buffer): Record<string, string> {
-  const files: Record<string, string> = {};
-  const eocdSig = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
-  const eocdOffset = buf.lastIndexOf(eocdSig);
-  if (eocdOffset === -1) return files;
+function findLastBytes(haystack: Uint8Array, needle: Uint8Array): number {
+  outer: for (let i = haystack.length - needle.length; i >= 0; i--) {
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
 
-  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
-  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+/**
+ * Extracts markdown files from Sarvam Doc AI ZIP output in memory.
+ */
+function parseZipInMem(bytes: Uint8Array): Record<string, string> {
+  const files: Record<string, string> = {};
+  const eocdSig = new Uint8Array([0x50, 0x4b, 0x05, 0x06]);
+  const eocdOffset = findLastBytes(bytes, eocdSig);
+  if (eocdOffset === -1 || eocdOffset + 22 > bytes.length) return files;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const utf8 = new TextDecoder('utf-8');
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
 
   let cur = cdOffset;
-  for (let i = 0; i < totalEntries && cur < buf.length - 46; i++) {
-    if (buf.readUInt32LE(cur) !== 0x02014b50) break;
-    const method = buf.readUInt16LE(cur + 10);
-    const compSize = buf.readUInt32LE(cur + 20);
-    const nameLen = buf.readUInt16LE(cur + 28);
-    const extraLen = buf.readUInt16LE(cur + 30);
-    const commentLen = buf.readUInt16LE(cur + 32);
-    const localHeaderOffset = buf.readUInt32LE(cur + 42);
+  for (let i = 0; i < totalEntries && cur <= bytes.length - 46; i++) {
+    if (view.getUint32(cur, true) !== 0x02014b50) break;
+    const method = view.getUint16(cur + 10, true);
+    const compSize = view.getUint32(cur + 20, true);
+    const nameLen = view.getUint16(cur + 28, true);
+    const extraLen = view.getUint16(cur + 30, true);
+    const commentLen = view.getUint16(cur + 32, true);
+    const localHeaderOffset = view.getUint32(cur + 42, true);
 
-    const name = buf.subarray(cur + 46, cur + 46 + nameLen).toString('utf-8');
+    if (cur + 46 + nameLen > bytes.length) break;
+    const name = utf8.decode(bytes.subarray(cur + 46, cur + 46 + nameLen));
 
-    if (localHeaderOffset + 30 <= buf.length) {
-      const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
-      const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    if (localHeaderOffset + 30 <= bytes.length) {
+      const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+      const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
       const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen;
 
-      if (dataOffset + compSize <= buf.length) {
-        const compData = buf.subarray(dataOffset, dataOffset + compSize);
+      if (dataOffset + compSize <= bytes.length) {
+        const compData = bytes.subarray(dataOffset, dataOffset + compSize);
         if (method === 0) {
-          files[name] = compData.toString('utf-8');
+          files[name] = utf8.decode(compData);
         } else if (method === 8) {
           try {
-            files[name] = zlib.inflateRawSync(compData).toString('utf-8');
-          } catch {}
+            const inflated = zlib.inflateRawSync(compData);
+            files[name] = utf8.decode(
+              new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength),
+            );
+          } catch {
+            // Skip unreadable compressed ZIP entry
+          }
         }
       }
     }
@@ -220,15 +238,18 @@ export async function startVisionJob(
         throw new Error(`Failed to download parsed document: HTTP ${fileRes.status}`);
       }
 
-      const fileBuf = Buffer.from(await fileRes.arrayBuffer());
+      const fileBytes = new Uint8Array(await fileRes.arrayBuffer());
       let markdown = '';
 
-      if (fileBuf.length > 4 && fileBuf.readUInt32LE(0) === 0x04034b50) {
-        const extracted = parseZipInMem(fileBuf);
+      if (
+        fileBytes.length > 4 &&
+        new DataView(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength).getUint32(0, true) === 0x04034b50
+      ) {
+        const extracted = parseZipInMem(fileBytes);
         const mdEntry = Object.entries(extracted).find(([name]) => name.endsWith('.md'));
         markdown = mdEntry ? mdEntry[1] : '';
       } else {
-        markdown = fileBuf.toString('utf-8');
+        markdown = new TextDecoder('utf-8').decode(fileBytes);
       }
 
       const pageCount = statusData.usage?.pages_total || 1;

@@ -162,7 +162,7 @@ export const UserProfileModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => setShowProfileModal(false)}
             >

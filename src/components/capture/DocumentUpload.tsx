@@ -131,7 +131,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
       if (rawFile.size > 15 * 1024 * 1024) {
         const sizeMb = (rawFile.size / (1024 * 1024)).toFixed(1);
         setError({
-          code: 'FILE_TOO_LARGE',
+          code: 'FILE_UNSUPPORTED',
           message: `${rawFile.name}: File is too large (${sizeMb} MB). Maximum size is 15 MB.`,
           retryable: false,
           requestId: '',

@@ -273,11 +273,16 @@ export const WritingInput: React.FC = () => {
         timerRef.current = setInterval(() => {
           setRecordSeconds((sec) => sec + 1);
         }, 1000);
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not access microphone. Please enable microphone access in your browser settings.';
         setError({
-          code: 'STT_FAILED',
-          message: 'Could not access microphone. Please check permissions.',
-          userGuidance: 'Please enable microphone access in your browser settings.',
+          code: 'VALIDATION_FAILED',
+          message,
+          retryable: false,
+          requestId: '',
         });
       }
     }

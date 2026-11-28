@@ -7,6 +7,7 @@
     "dev": "next dev",
     "build": "NODE_OPTIONS='--experimental-require-module' next build",
     "start": "next start",
+    "typecheck": "tsc --noEmit",
     "test": "node --loader ./scripts/loader.mjs --experimental-strip-types tests/pure-logic.test.ts && node --loader ./scripts/loader.mjs --experimental-strip-types tests/api-integration.test.ts && node --loader ./scripts/loader.mjs --experimental-strip-types tests/frontend.test.ts",
     "smoke": "node --loader ./scripts/loader.mjs --experimental-strip-types scripts/smoke.ts",
     "probe": "node --loader ./scripts/loader.mjs --experimental-strip-types scripts/probe-sarvam.ts"
