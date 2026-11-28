@@ -14,6 +14,7 @@ export interface DialogProps {
   footer?: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
+  dismissible?: boolean;
 }
 
 export const Dialog: React.FC<DialogProps> = ({
@@ -26,13 +27,14 @@ export const Dialog: React.FC<DialogProps> = ({
   footer,
   maxWidth = 'md',
   className,
+  dismissible = true,
 }) => {
   const isDialogOpen = open ?? isOpen ?? false;
   const overlayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isDialogOpen) {
+      if (dismissible && e.key === 'Escape' && isDialogOpen) {
         onClose();
       }
     };
@@ -44,7 +46,7 @@ export const Dialog: React.FC<DialogProps> = ({
       document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isDialogOpen, onClose]);
+  }, [dismissible, isDialogOpen, onClose]);
 
   if (!isDialogOpen) return null;
 
@@ -62,7 +64,7 @@ export const Dialog: React.FC<DialogProps> = ({
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
-        if (e.target === overlayRef.current) onClose();
+        if (dismissible && e.target === overlayRef.current) onClose();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
     >
@@ -88,15 +90,17 @@ export const Dialog: React.FC<DialogProps> = ({
                 <p className="mt-1 text-xs text-munshi-muted leading-normal">{description}</p>
               )}
             </div>
-            <IconButton
-              label="Close dialog"
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="-mr-1 -mt-1 text-munshi-muted hover:text-munshi-foreground shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </IconButton>
+            {dismissible && (
+              <IconButton
+                label="Close dialog"
+                variant="ghost"
+                size="sm"
+                onClick={onClose}
+                className="-mr-1 -mt-1 text-munshi-muted hover:text-munshi-foreground shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </IconButton>
+            )}
           </div>
         )}
 
