@@ -1,9 +1,9 @@
 /**
- * API middleware: access-code gate, rate limiting, request ID, and validation.
- * Every /api route except /api/health uses this.
+ * API middleware: Better Auth session verification, rate limiting, request ID, and validation.
+ * Every /api route except /api/health and /api/auth/* uses this.
  */
 import type { ZodSchema } from 'zod';
-import { timingSafeEqual } from 'crypto';
+import { auth } from '@/lib/auth';
 import { AppError, errorResponse } from './errors';
 import { log } from './logger';
 import { checkRateLimit } from './rate-limit';
@@ -20,25 +20,47 @@ function getClientIp(req: Request): string {
   );
 }
 
-function constantTimeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  return timingSafeEqual(bufA, bufB);
+export interface ApiSession {
+  userId: string;
+  userEmail: string;
 }
 
-export function assertAccessCode(req: Request): void {
-  if (process.env.REQUIRE_ACCESS_CODE === 'true' && process.env.ACCESS_CODE) {
-    const provided = req.headers.get('x-access-code') || '';
-    if (!constantTimeCompare(provided, process.env.ACCESS_CODE)) {
-      throw new AppError('ACCESS_DENIED', 'Invalid or missing access code.');
+export type SessionResolver = (req: Request) => Promise<ApiSession | null>;
+
+let customSessionResolver: SessionResolver | null = null;
+
+/**
+ * Allows integration tests to inject deterministic user sessions without a live Postgres instance.
+ */
+export function setSessionResolverForTesting(resolver: SessionResolver | null): void {
+  customSessionResolver = resolver;
+}
+
+async function resolveSession(req: Request): Promise<ApiSession> {
+  if (customSessionResolver) {
+    const testSession = await customSessionResolver(req);
+    if (!testSession) {
+      throw new AppError('ACCESS_DENIED', 'Please sign in to continue.');
     }
+    return testSession;
   }
+
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session?.user?.id) {
+    throw new AppError('ACCESS_DENIED', 'Please sign in to continue.');
+  }
+
+  return {
+    userId: session.user.id,
+    userEmail: session.user.email,
+  };
 }
 
 export interface ApiContext {
   requestId: string;
   ip: string;
+  userId: string;
+  userEmail: string;
 }
 
 type RouteHandler<T = unknown> = (
@@ -48,13 +70,13 @@ type RouteHandler<T = unknown> = (
 ) => Promise<Response>;
 
 /**
- * Wraps an API route handler with access-code check, rate limiting,
+ * Wraps an API route handler with session verification, rate limiting,
  * request-id propagation, body validation, error handling, and logging.
  */
 export function apiHandler<T>(options: {
   schema?: ZodSchema<T>;
   handler: RouteHandler<T>;
-  skipBodyParse?: boolean; // for FormData routes like STT and Vision
+  skipBodyParse?: boolean;
 }) {
   return async (req: Request): Promise<Response> => {
     const startTime = Date.now();
@@ -63,10 +85,11 @@ export function apiHandler<T>(options: {
     const route = new URL(req.url).pathname;
 
     try {
-      assertAccessCode(req);
+      // 1. Authenticate session
+      const session = await resolveSession(req);
 
-      // 2. Rate limit
-      const allowed = await checkRateLimit(ip);
+      // 2. Rate limit per user
+      const allowed = await checkRateLimit(session.userId);
       if (!allowed) {
         throw new AppError('RATE_LIMITED', 'Too many requests. Please try again later.');
       }
@@ -86,7 +109,11 @@ export function apiHandler<T>(options: {
       }
 
       // 4. Call handler
-      const response = await options.handler(body, { requestId, ip }, req);
+      const response = await options.handler(
+        body,
+        { requestId, ip, userId: session.userId, userEmail: session.userEmail },
+        req,
+      );
 
       // 5. Log (no personal content)
       log.info('request', {
@@ -104,7 +131,13 @@ export function apiHandler<T>(options: {
       } else {
         log.error(
           error instanceof Error ? error.message : 'Unknown error',
-          { requestId, route, latencyMs, status: 500, error: error instanceof Error ? error.stack : undefined },
+          {
+            requestId,
+            route,
+            latencyMs,
+            status: 500,
+            error: error instanceof Error ? error.stack : undefined,
+          },
         );
       }
       return errorResponse(error, requestId);
@@ -114,7 +147,6 @@ export function apiHandler<T>(options: {
 
 /**
  * Variant for FormData routes (STT, Vision).
- * Validates the form data inside the handler since Zod can't parse FormData directly.
  */
 export function formDataHandler(
   handler: (formData: FormData, ctx: ApiContext, req: Request) => Promise<Response>,

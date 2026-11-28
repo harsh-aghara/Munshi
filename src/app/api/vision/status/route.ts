@@ -3,17 +3,13 @@
  * Returns state, progress, markdown per page, extracted fields and contacts.
  */
 import { getVisionJob } from '@/server/sarvam/vision';
-import { AppError, errorResponse } from '@/server/errors';
-import { assertAccessCode, resolveRequestId } from '@/server/middleware';
+import { AppError } from '@/server/errors';
+import { apiHandler } from '@/server/middleware';
 
 export const runtime = 'nodejs';
 
-export async function GET(req: Request) {
-  const requestId = resolveRequestId(req);
-
-  try {
-    assertAccessCode(req);
-
+export const GET = apiHandler({
+  handler: async (_body, _ctx, req) => {
     const { searchParams } = new URL(req.url);
     const jobId = searchParams.get('jobId');
 
@@ -35,7 +31,5 @@ export async function GET(req: Request) {
       contacts: job.contacts,
       error: job.error,
     });
-  } catch (err: unknown) {
-    return errorResponse(err, requestId);
-  }
-}
+  },
+});

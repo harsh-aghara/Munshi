@@ -1,23 +1,27 @@
 import type {
   ApiError,
+  CaseDetail,
   CaseState,
+  CaseSummary,
   CommandResult,
+  CreateCaseRequest,
   Doc,
   Draft,
   DraftEvent,
   LookupResult,
+  ProfileSync,
   Segment,
+  UpdateCaseRequest,
+  UpdateProfileRequest,
   VisionStatusResponse,
 } from '@/contracts';
 import { useMunshiStore } from '@/store/useMunshiStore';
 
 export class MunshiApiClient {
   private static getHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
-    const accessCode = useMunshiStore.getState().accessCode || '';
     const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
     return {
-      'X-Access-Code': accessCode,
       'X-Request-Id': requestId,
       ...customHeaders,
     };
@@ -47,7 +51,9 @@ export class MunshiApiClient {
       }
 
       if (err.code === 'ACCESS_DENIED') {
-        useMunshiStore.getState().setAccessDenied(true);
+        const store = useMunshiStore.getState();
+        store.setAccessDenied(true);
+        store.setShowSignInModal(true);
       }
       throw err;
     }
@@ -86,6 +92,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/stt', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: formData,
       signal,
     });
@@ -105,6 +112,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/vision', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: formData,
       signal,
     });
@@ -120,6 +128,7 @@ export class MunshiApiClient {
     const headers = this.getHeaders();
     const res = await fetch(`/api/vision/status?jobId=${encodeURIComponent(jobId)}`, {
       headers,
+      credentials: 'include',
       signal,
     });
 
@@ -213,6 +222,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/understand', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify(requestBody),
       signal,
     });
@@ -297,6 +307,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/draft', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify(payload),
       signal,
     });
@@ -366,6 +377,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/command', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify({
         text: payload.text,
         draft: safeDraft,
@@ -391,6 +403,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/translate', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify({ draft, targetLang }),
       signal,
     });
@@ -434,6 +447,7 @@ export class MunshiApiClient {
     const res = await fetch('/api/tts', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify({ text, lang }),
       signal,
     });
@@ -454,10 +468,95 @@ export class MunshiApiClient {
     const res = await fetch('/api/recipient', {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify(payload),
       signal,
     });
 
     return this.handleResponse<LookupResult>(res);
+  }
+
+  // ── Persistent Cases & Profile ────────────────────────────────────────────
+
+  public static async listCases(q?: string, signal?: AbortSignal): Promise<CaseSummary[]> {
+    const url = q ? `/api/cases?q=${encodeURIComponent(q)}` : '/api/cases';
+    const res = await fetch(url, {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    const data = await this.handleResponse<{ cases: CaseSummary[] }>(res);
+    return data.cases || [];
+  }
+
+  public static async createCase(
+    payload: CreateCaseRequest,
+    signal?: AbortSignal,
+  ): Promise<CaseDetail> {
+    const res = await fetch('/api/cases', {
+      method: 'POST',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return this.handleResponse<CaseDetail>(res);
+  }
+
+  public static async getCase(caseId: string, signal?: AbortSignal): Promise<CaseDetail> {
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}`, {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    return this.handleResponse<CaseDetail>(res);
+  }
+
+  public static async updateCase(
+    caseId: string,
+    payload: UpdateCaseRequest,
+    signal?: AbortSignal,
+  ): Promise<CaseDetail> {
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}`, {
+      method: 'PATCH',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return this.handleResponse<CaseDetail>(res);
+  }
+
+  public static async deleteCase(caseId: string, signal?: AbortSignal): Promise<void> {
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}`, {
+      method: 'DELETE',
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    await this.handleResponse<{ ok: boolean }>(res);
+  }
+
+  public static async getProfile(signal?: AbortSignal): Promise<ProfileSync> {
+    const res = await fetch('/api/me/profile', {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    return this.handleResponse<ProfileSync>(res);
+  }
+
+  public static async updateProfile(
+    payload: UpdateProfileRequest,
+    signal?: AbortSignal,
+  ): Promise<ProfileSync> {
+    const res = await fetch('/api/me/profile', {
+      method: 'PATCH',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return this.handleResponse<ProfileSync>(res);
   }
 }
