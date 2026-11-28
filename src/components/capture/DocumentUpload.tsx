@@ -17,6 +17,8 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import type { CaseDoc, Contact, Fact } from '@/contracts';
+import { validateDocumentFile } from '@/lib/document-validation';
+import { downscaleImageIfNeeded } from '@/lib/image';
 
 interface UploadItem {
   id: string;
@@ -52,99 +54,28 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
     return null;
   }
 
-  // Helper to downscale large camera images client-side (PRD FE-7)
-  const downscaleImage = async (file: File): Promise<File> => {
-    if (!file.type.startsWith('image/')) return file;
-
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.src = URL.createObjectURL(file);
-      img.onload = () => {
-        URL.revokeObjectURL(img.src);
-        const maxDim = 2048; // Safe high-res limit for OCR
-        let { width, height } = img;
-
-        if (width <= maxDim && height <= maxDim) {
-          resolve(file);
-          return;
-        }
-
-        if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(file);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              resolve(file);
-              return;
-            }
-            const resizedFile = new File([blob], file.name, {
-              type: 'image/jpeg',
-              lastModified: Date.now(),
-            });
-            resolve(resizedFile);
-          },
-          'image/jpeg',
-          0.85
-        );
-      };
-      img.onerror = () => resolve(file);
-    });
-  };
-
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
 
     const filesArray = Array.from(fileList);
 
     for (const rawFile of filesArray) {
-      // Validate file extension / type and size
-      const validTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-      const validExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
-      const fileName = rawFile.name.toLowerCase();
-      const hasValidExt = validExts.some((ext) => fileName.endsWith(ext));
-      if (!validTypes.includes(rawFile.type) && !hasValidExt) {
+      const validation = validateDocumentFile(rawFile);
+      if (!validation.valid) {
         setError({
           code: 'FILE_UNSUPPORTED',
-          message: `${rawFile.name}: Unsupported format. Please upload PDF, PNG, JPG, or WebP.`,
+          message: validation.error || `${rawFile.name}: Unsupported file.`,
           retryable: false,
           requestId: '',
         });
         continue;
       }
 
-      if (rawFile.size > 15 * 1024 * 1024) {
-        const sizeMb = (rawFile.size / (1024 * 1024)).toFixed(1);
-        setError({
-          code: 'FILE_UNSUPPORTED',
-          message: `${rawFile.name}: File is too large (${sizeMb} MB). Maximum size is 15 MB.`,
-          retryable: false,
-          requestId: '',
-        });
-        continue;
-      }
-
-      // Check if already uploaded
       if (uploads.some((u) => u.name === rawFile.name && u.status === 'completed')) {
         continue;
       }
 
-      const file = await downscaleImage(rawFile);
+      const file = await downscaleImageIfNeeded(rawFile);
       const uploadId = `upl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const controller = new AbortController();
 
@@ -244,16 +175,16 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-soft">
+    <div className="rounded-2xl border border-munshi-border bg-munshi-surface p-4 shadow-soft">
       {/* Header if optional */}
       {uploadMode === 'optional' && (
         <button
           type="button"
           onClick={() => setIsCollapsed(!isCollapsed)}
-          className="flex w-full items-center justify-between text-xs font-semibold text-slate-700 hover:text-slate-900"
+          className="flex w-full items-center justify-between text-xs font-semibold text-munshi-foreground hover:text-munshi-accent-strong cursor-pointer"
         >
           <span className="flex items-center gap-1.5">
-            <FileText className="h-4 w-4 text-munshi-600" />
+            <FileText className="h-4 w-4 text-munshi-accent" />
             {t('capture.upload_optional', prefs.uiLang)}
           </span>
           {isCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
@@ -263,7 +194,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
       {(!isCollapsed || uploadMode === 'expected') && (
         <div className={uploadMode === 'optional' ? 'mt-3' : ''}>
           {uploadMode === 'expected' && (
-            <div className="mb-2 text-xs font-semibold text-slate-700">
+            <div className="mb-2 text-xs font-semibold text-munshi-foreground">
               {t('capture.upload_expected', prefs.uiLang)}
             </div>
           )}
@@ -282,30 +213,30 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
             }}
             className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
               isDragging
-                ? 'border-munshi-500 bg-munshi-50'
-                : 'border-slate-200 hover:border-munshi-400 hover:bg-slate-50'
+                ? 'border-munshi-accent bg-munshi-accent-soft/50'
+                : 'border-munshi-border hover:border-munshi-accent/60 hover:bg-munshi-surface-subtle/50'
             }`}
           >
-            <Upload className="h-6 w-6 text-munshi-600 mb-1.5" />
-            <p className="text-xs text-slate-700 font-medium">
+            <Upload className="h-6 w-6 text-munshi-accent mb-1.5" />
+            <p className="text-xs text-munshi-foreground font-medium">
               {t('capture.upload_dropzone', prefs.uiLang)}
             </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              PDF, PNG, JPG (max 10 pages)
+            <p className="text-[11px] text-munshi-muted mt-0.5">
+              PDF, PNG, JPG, WebP (max 10 pages)
             </p>
 
             <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-lg bg-munshi-50 px-3 py-1 text-xs font-medium text-munshi-700 hover:bg-munshi-100 transition-colors"
+                className="rounded-lg bg-munshi-accent-soft px-3 py-1 text-xs font-medium text-munshi-accent-strong hover:bg-munshi-accent-soft/80 transition-colors cursor-pointer"
               >
                 Browse files
               </button>
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                className="flex items-center gap-1 rounded-lg border border-munshi-border px-3 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
               >
                 <Camera className="h-3 w-3" />
                 Camera
@@ -316,7 +247,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="application/pdf,image/png,image/jpeg"
+              accept="application/pdf,image/png,image/jpeg,image/webp"
               onChange={(e) => handleFiles(e.target.files)}
               className="hidden"
             />
@@ -336,13 +267,13 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
               {uploads.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-munshi-border bg-munshi-surface-subtle px-3 py-2 text-xs"
                 >
                   <div className="flex items-center gap-2 truncate">
-                    <FileText className="h-4 w-4 shrink-0 text-slate-500" />
+                    <FileText className="h-4 w-4 shrink-0 text-munshi-muted" />
                     <div className="truncate">
-                      <div className="font-medium text-slate-800 truncate">{item.name}</div>
-                      <div className="text-[10px] text-slate-400">
+                      <div className="font-medium text-munshi-foreground truncate">{item.name}</div>
+                      <div className="text-[10px] text-munshi-muted">
                         {(item.size / 1024).toFixed(0)} KB
                       </div>
                     </div>
@@ -350,28 +281,28 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
 
                   <div className="flex items-center gap-2 shrink-0">
                     {item.status === 'uploading' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-600">
+                      <span className="flex items-center gap-1 text-[11px] text-munshi-accent-strong">
                         <Loader2 className="h-3 w-3 animate-spin" />
                         Uploading
                       </span>
                     )}
 
                     {item.status === 'processing' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-600 font-medium">
+                      <span className="flex items-center gap-1 text-[11px] text-munshi-accent-strong font-medium">
                         <Loader2 className="h-3 w-3 animate-spin" />
                         Vision {item.progress}%
                       </span>
                     )}
 
                     {item.status === 'completed' && (
-                      <span className="flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
+                      <span className="flex items-center gap-1 text-[11px] text-munshi-success font-medium">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Ready
                       </span>
                     )}
 
                     {item.status === 'failed' && (
-                      <span className="flex items-center gap-1 text-[11px] text-red-600">
+                      <span className="flex items-center gap-1 text-[11px] text-munshi-danger">
                         <AlertCircle className="h-3.5 w-3.5" />
                         Failed
                       </span>
@@ -381,7 +312,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
                       <button
                         type="button"
                         onClick={() => retryUpload(item.id)}
-                        className="rounded p-1 text-slate-500 hover:text-slate-800"
+                        className="rounded p-1 text-munshi-muted hover:text-munshi-foreground cursor-pointer"
                         title="Retry"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -391,7 +322,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
                     <button
                       type="button"
                       onClick={() => cancelUpload(item.id)}
-                      className="rounded p-1 text-slate-400 hover:text-slate-700"
+                      className="rounded p-1 text-munshi-muted hover:text-munshi-foreground cursor-pointer"
                       title="Cancel/Remove"
                     >
                       <X className="h-3.5 w-3.5" />

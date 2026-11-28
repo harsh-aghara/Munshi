@@ -1,4 +1,5 @@
 import type { Draft, CaseState } from '@/contracts';
+import { getDraftWordCount } from '@/lib/document-blocks';
 
 export interface SavedDocument {
   id: string;
@@ -40,12 +41,7 @@ export function saveDocument(draft: Draft, caseState?: CaseState | null): SavedD
     ? titleBlock.text.trim().slice(0, 80)
     : `Untitled ${draft.docType.replace(/_/g, ' ')}`;
 
-  const totalWords = draft.blocks
-    .map((b) => b.text || '')
-    .join(' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
+  const totalWords = getDraftWordCount(draft);
 
   const existingIndex = docs.findIndex((d) => d.id === draft.caseId);
   const now = new Date().toISOString();

@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { languages } from '@/config/languages';
+import { computeSwappedLanguagePair, languages } from '@/config/languages';
 import { t } from '@/lib/i18n';
 import { ArrowLeftRight, Mic, FileText } from 'lucide-react';
 import { SelectDropdown, SelectDropdownOption } from '@/components/ui/SelectDropdown';
@@ -74,36 +74,11 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
       setIsSwapping(false);
     }, 260);
 
-    const currentInput = prefs.dictationLang; // 'auto' or concrete Lang code
-    const currentOutput = outputLangCode;     // Concrete Lang code (e.g. 'en-IN' or 'gu-IN')
-
-    // 2. Next input language becomes the current output language
-    const nextInput = currentOutput;
-
-    // 3. Next output language:
-    let nextOutput: string;
-    if (currentInput === 'auto') {
-      // Gracefully handle 'auto' in input: output must be a valid concrete language
-      if (currentOutput.startsWith('en')) {
-        // Output was English, so pair with user's regional/UI language
-        const uiCode = prefs.uiLang && prefs.uiLang !== 'en' ? `${prefs.uiLang}-IN` : 'hi-IN';
-        const isSupported = languages.some((l) => l.code === uiCode);
-        nextOutput = isSupported ? uiCode : 'hi-IN';
-      } else {
-        // Output was an Indic language (e.g. 'gu-IN'), so pair with English
-        nextOutput = 'en-IN';
-      }
-    } else if (currentInput === currentOutput) {
-      // If both were identical, toggle opposite pair
-      nextOutput = currentOutput.startsWith('en')
-        ? prefs.uiLang && prefs.uiLang !== 'en'
-          ? `${prefs.uiLang}-IN`
-          : 'hi-IN'
-        : 'en-IN';
-    } else {
-      // Both are concrete distinct languages: clean direct swap
-      nextOutput = currentInput;
-    }
+    const { nextInput, nextOutput } = computeSwappedLanguagePair(
+      prefs.dictationLang,
+      outputLangCode,
+      prefs.uiLang,
+    );
 
     // 4. Apply swap directly to store without navigation or modal popups
     setPrefs({

@@ -2,6 +2,11 @@
 
 import React from 'react';
 import type { DraftBlock } from '@/contracts';
+import {
+  getLocalizedBlockLabel,
+  hasExistingEnclosurePrefix,
+  hasExistingSubjectPrefix,
+} from '@/lib/document-blocks';
 import { EditableBlock } from './EditableBlock';
 
 interface LetterLayoutProps {
@@ -9,67 +14,6 @@ interface LetterLayoutProps {
   groundingPolicy: 'strict' | 'facts' | 'creative';
   lang?: string;
 }
-
-/** Check if text already starts with a prefix to prevent duplicate label slop */
-const hasExistingSubjectPrefix = (txt: string): boolean =>
-  /^(subject|विषय|વિષય|பொருள்|విషయం|ವಿಷಯ|വിഷയം|ਵਿਸ਼ਾ|বিষয়|বিষয়)\s*[:\-—]/i.test(
-    txt.trim()
-  );
-
-const hasExistingEnclosurePrefix = (txt: string): boolean =>
-  /^(enclosure|enclosures|संलग्नक|બીડાણ|બિડાણ|இணைப்பு|সংযুক্তি)\s*[:\-—]/i.test(
-    txt.trim()
-  );
-
-/** Language-aware subject prefix without hardcoding English */
-const getLocalizedSubjectLabel = (lang?: string): string => {
-  const code = (lang || 'en').toLowerCase().split('-')[0];
-  switch (code) {
-    case 'hi':
-      return 'विषय';
-    case 'gu':
-      return 'વિષય';
-    case 'mr':
-      return 'विषय';
-    case 'bn':
-      return 'বিষয়';
-    case 'ta':
-      return 'பொருள்';
-    case 'te':
-      return 'విషయం';
-    case 'kn':
-      return 'ವಿಷಯ';
-    case 'ml':
-      return 'വിഷയം';
-    case 'pa':
-      return 'ਵਿਸ਼ਾ';
-    case 'or':
-      return 'ବିଷୟ';
-    case 'en':
-    default:
-      return 'Subject';
-  }
-};
-
-/** Language-aware enclosures prefix without hardcoding English */
-const getLocalizedEnclosuresLabel = (lang?: string): string => {
-  const code = (lang || 'en').toLowerCase().split('-')[0];
-  switch (code) {
-    case 'hi':
-      return 'संलग्नक';
-    case 'gu':
-      return 'બીડાણ';
-    case 'mr':
-      return 'संलग्नक';
-    case 'bn':
-      return 'সংযুক্তি';
-    case 'ta':
-      return 'இணைப்பு';
-    case 'en':
-    default:
-      return 'Enclosures';
-  }
-};
 
 export const LetterLayout: React.FC<LetterLayoutProps> = ({
   blocks,
@@ -149,7 +93,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
               const alreadyHasPrefix = hasExistingSubjectPrefix(block.text);
               const subjectPrefix = !alreadyHasPrefix ? (
                 <span className="font-editorial font-bold text-munshi-foreground text-sm sm:text-base mr-1.5 select-none">
-                  {getLocalizedSubjectLabel(lang)}:
+                  {getLocalizedBlockLabel('subject', lang)}:
                 </span>
               ) : undefined;
 
@@ -230,7 +174,7 @@ export const LetterLayout: React.FC<LetterLayoutProps> = ({
               const alreadyHasEnclosurePrefix = hasExistingEnclosurePrefix(block.text);
               const enclosurePrefix = !alreadyHasEnclosurePrefix ? (
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-munshi-muted mr-1.5 select-none">
-                  {getLocalizedEnclosuresLabel(lang)}:
+                  {getLocalizedBlockLabel('enclosures', lang)}:
                 </span>
               ) : undefined;
 

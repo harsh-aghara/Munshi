@@ -3,15 +3,13 @@
 import React, { useState } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
-import { languages, getLanguageByCode } from '@/config/languages';
 import { t } from '@/lib/i18n';
 import { exportToPdf } from '@/lib/pdf';
-import { globalAudioPlayer } from '@/lib/audio';
-import { MunshiApiClient } from '@/lib/api-client';
+import { getDraftWordCount } from '@/lib/document-blocks';
+import { copyDraftToClipboard, toggleDraftReadAloud } from '@/lib/draft-actions';
 import { LanguagePairSelector } from '@/components/common/LanguagePairSelector';
 import { SaveStatus } from '@/components/document/SaveStatus';
 import {
-  Globe,
   ArrowLeft,
   Undo2,
   Redo2,
@@ -24,12 +22,10 @@ import {
   Sun,
   Moon,
   Split,
-  ChevronDown,
   Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
-import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { HeaderControls } from '@/components/common/HeaderControls';
 
 export const TopBar: React.FC = () => {
@@ -61,22 +57,17 @@ export const TopBar: React.FC = () => {
 
   const activeDocTypeId = draft?.docType || caseState?.docType || prefs.lastDocType || 'grievance';
   const docTypeDef = getDocTypeById(activeDocTypeId);
-  const currentLang = getLanguageByCode(prefs.uiLang);
 
-  // Compute document stats
-  const fullText = draft ? draft.blocks.map((b) => b.text).join(' ') : '';
-  const wordCount = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
+  const wordCount = getDraftWordCount(draft);
   const readMinutes = Math.max(1, Math.ceil(wordCount / 180));
 
   const handleCopyText = async () => {
     if (!draft) return;
-    try {
-      await navigator.clipboard.writeText(draft.blocks.map((b) => b.text).join('\n\n'));
+    const ok = await copyDraftToClipboard(draft);
+    if (ok) {
       setCopied(true);
       notifySuccess('Copied to clipboard');
       setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      console.warn('Copy failed', e);
     }
   };
 
@@ -85,37 +76,13 @@ export const TopBar: React.FC = () => {
     exportToPdf(draft.layout, draft.lang);
   };
 
-  const handleToggleReadAloud = async () => {
-    if (!draft) return;
-    if (isPlayingTTS) {
-      globalAudioPlayer.stop();
-      setIsPlayingTTS(false, null);
-      return;
-    }
-
-    if (draft.blocks.length === 0) return;
-    globalAudioPlayer.stop();
-    setIsPlayingTTS(true);
-
-    try {
-      for (const block of draft.blocks) {
-        if (!block.text.trim()) continue;
-        if (!useMunshiStore.getState().isPlayingTTS) break;
-
-        setIsPlayingTTS(true, block.id);
-        const audioChunks = await MunshiApiClient.textToSpeech(block.text, draft.lang);
-        if (!useMunshiStore.getState().isPlayingTTS) break;
-
-        const finished = await globalAudioPlayer.playBase64Chunks(audioChunks);
-        if (!finished || !useMunshiStore.getState().isPlayingTTS) break;
-      }
-    } catch (e) {
-      console.warn('TTS playback error', e);
-    } finally {
-      globalAudioPlayer.stop();
-      setIsPlayingTTS(false, null);
-    }
-  };
+  const handleToggleReadAloud = () =>
+    toggleDraftReadAloud({
+      draft,
+      isPlayingTTS,
+      isStillPlaying: () => useMunshiStore.getState().isPlayingTTS,
+      setIsPlayingTTS,
+    });
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';

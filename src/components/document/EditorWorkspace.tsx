@@ -12,8 +12,12 @@ import { UnfilledSlotsModal, type ExportActionType } from './UnfilledSlotsModal'
 import { getDocTypeById } from '@/config/doctypes';
 import { languages, getLanguageByCode } from '@/config/languages';
 import { getTonesForCategory, isToneAllowedForType } from '@/config/tones';
-import { MunshiApiClient } from '@/lib/api-client';
-import { globalAudioPlayer } from '@/lib/audio';
+import {
+  downloadDraftAsText,
+  getDraftTitle,
+  getUnfilledBlankSlots as getDraftUnfilledSlots,
+} from '@/lib/document-blocks';
+import { copyDraftToClipboard, toggleDraftReadAloud } from '@/lib/draft-actions';
 import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-activity';
 import { t } from '@/lib/i18n';
 import {
@@ -337,126 +341,42 @@ export const EditorWorkspace: React.FC = () => {
   );
   const inputLangDef = inputLangCode ? getLanguageByCode(inputLangCode) : null;
 
-  // Derive chat name / document title (clean subject or docType)
   const getChatTitle = () => {
-    if (draft?.blocks) {
-      const subjectBlock = draft.blocks.find(
-        (b) => b.role === 'subject' && b.text.trim().length > 0
-      );
-      if (subjectBlock) {
-        const cleanSubject = subjectBlock.text
-          .replace(/^(subject|विषय|વિષય)\s*[:\-—]\s*/i, '')
-          .trim();
-        if (cleanSubject.length > 0) {
-          return cleanSubject.length > 40 ? `${cleanSubject.slice(0, 40)}...` : cleanSubject;
-        }
-      }
-
-      const titleBlock = draft.blocks.find(
-        (b) => b.role === 'title' && b.text.trim().length > 0
-      );
-      if (titleBlock && titleBlock.text.trim().length > 0) {
-        const cleanTitle = titleBlock.text.trim();
-        return cleanTitle.length > 40 ? `${cleanTitle.slice(0, 40)}...` : cleanTitle;
-      }
-    }
-
-    if (docTypeDef && draft) {
-      return t(docTypeDef.labelKey, prefs.uiLang);
-    }
-
-    return t('nav.active_editor', prefs.uiLang) || 'Active Editor';
+    const fallback = docTypeDef && draft
+      ? t(docTypeDef.labelKey, prefs.uiLang)
+      : t('nav.active_editor', prefs.uiLang) || 'Active Editor';
+    return getDraftTitle(draft, fallback, 40);
   };
 
-  // Bulbul TTS Read-Aloud
-  const handleToggleReadAloud = async () => {
-    if (isPlayingTTS) {
-      globalAudioPlayer.stop();
-      setIsPlayingTTS(false, null);
-      return;
-    }
+  const handleToggleReadAloud = () =>
+    toggleDraftReadAloud({
+      draft,
+      isPlayingTTS,
+      isStillPlaying: () => useMunshiStore.getState().isPlayingTTS,
+      setIsPlayingTTS,
+    });
 
-    if (!draft || draft.blocks.length === 0) return;
-    globalAudioPlayer.stop();
-    setIsPlayingTTS(true);
-
-    try {
-      for (const block of draft.blocks) {
-        if (!block.text.trim()) continue;
-        if (!useMunshiStore.getState().isPlayingTTS) break;
-
-        setIsPlayingTTS(true, block.id);
-        const audioChunks = await MunshiApiClient.textToSpeech(block.text, draft.lang);
-
-        if (!useMunshiStore.getState().isPlayingTTS) break;
-
-        const finished = await globalAudioPlayer.playBase64Chunks(audioChunks);
-        if (!finished || !useMunshiStore.getState().isPlayingTTS) break;
-      }
-    } catch (e) {
-      console.warn('TTS playback error', e);
-    } finally {
-      globalAudioPlayer.stop();
-      setIsPlayingTTS(false, null);
-    }
-  };
-
-  // Copy full document text
   const handleCopyText = async () => {
     if (!draft) return;
-    const fullText = draft.blocks.map((b) => b.text).join('\n\n');
-    try {
-      await navigator.clipboard.writeText(fullText);
+    const ok = await copyDraftToClipboard(draft);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      console.warn('Copy failed', e);
     }
   };
 
-  // Download text file
   const executeDownload = () => {
-    if (!draft || typeof window === 'undefined') return;
-    const fullText = draft.blocks.map((b) => b.text).join('\n\n');
-    const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const cleanSubject =
-      draft.blocks.find((b) => b.role === 'subject')?.text || 'Munshi_Document';
-    const cleanTitle = cleanSubject
-      .replace(/^(subject|विषय|વિષય)\s*[:\-—]\s*/i, '')
-      .replace(/[^a-zA-Z0-9_\-\u0900-\u0D7F]/g, '_')
-      .slice(0, 36) || 'Munshi_Document';
-    a.download = `${cleanTitle}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    if (!draft) return;
+    downloadDraftAsText(draft);
   };
 
-  // Direct print
   const executePrint = () => {
     if (typeof window !== 'undefined') {
       window.print();
     }
   };
 
-  // Extract unique unfilled placeholder slots [ ... ]
-  const getUnfilledBlankSlots = (): string[] => {
-    if (!draft) return [];
-    const slotRegex = /\[[^\]]+\]/g;
-    const found = new Set<string>();
-    for (const block of draft.blocks) {
-      const matches = block.text.match(slotRegex);
-      if (matches) {
-        for (const m of matches) {
-          found.add(m);
-        }
-      }
-    }
-    return Array.from(found);
-  };
+  const getUnfilledBlankSlots = () => getDraftUnfilledSlots(draft);
 
   const handleInitiateDownload = () => {
     if (getUnfilledBlankSlots().length > 0) {

@@ -3,7 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { MunshiApiClient } from '@/lib/api-client';
 import { getLanguageByCode } from '@/config/languages';
-import { getDocTypeById } from '@/config/doctypes';
+import {
+  downloadDraftAsText,
+  getLocalizedBlockLabel,
+  stripSubjectPrefix,
+} from '@/lib/document-blocks';
+import { copyDraftToClipboard } from '@/lib/draft-actions';
 import {
   X,
   Languages,
@@ -36,7 +41,6 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
   const [copied, setCopied] = useState(false);
 
   const inputLangDef = getLanguageByCode(inputLangCode);
-  const docTypeDef = getDocTypeById(draft.docType);
 
   // Auto-translate when drawer opens or when draft/target language changes
   useEffect(() => {
@@ -77,31 +81,19 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
 
   const handleCopy = async () => {
     if (!translatedDraft) return;
-    const fullText = translatedDraft.blocks.map((b) => b.text).join('\n\n');
-    await navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyDraftToClipboard(translatedDraft);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleDownload = () => {
-    if (!translatedDraft || typeof window === 'undefined') return;
-    const fullText = translatedDraft.blocks.map((b) => b.text).join('\n\n');
-    const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const cleanSubject =
-      translatedDraft.blocks.find((b) => b.role === 'subject')?.text ||
-      'Munshi_Verified_Document';
-    const cleanTitle = cleanSubject
-      .replace(/^(subject|विषय|વિષય)\s*[:\-—]\s*/i, '')
-      .replace(/[^a-zA-Z0-9_\-\u0900-\u0D7F]/g, '_')
-      .slice(0, 36) || 'Munshi_Verified_Document';
-    a.download = `${cleanTitle}_${inputLangCode}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    if (!translatedDraft) return;
+    downloadDraftAsText(translatedDraft, {
+      fallbackPrefix: 'Munshi_Verified_Document',
+      suffix: `_${inputLangCode}`,
+    });
   };
 
   if (!isOpen) return null;
@@ -218,7 +210,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
             {/* Read-Only Archival Sheet Preview */}
             <div
               style={fontFamilyStyle}
-              className={`rounded-[4px] border border-munshi-paper-border bg-white dark:bg-[#1E1D1B] p-6 sm:p-8 shadow-paper text-xs sm:text-sm text-munshi-foreground ${leadingClass}`}
+              className={`rounded-[4px] border border-munshi-paper-border bg-munshi-surface p-6 sm:p-8 shadow-paper text-xs sm:text-sm text-munshi-foreground ${leadingClass}`}
             >
               {translatedDraft.blocks.map((block) => {
                 if (block.role === 'subject') {
@@ -228,14 +220,10 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
                       className="my-3 font-semibold text-munshi-foreground"
                     >
                       <span className="font-editorial font-bold mr-1.5">
-                        {inputLangDef?.code === 'gu-IN'
-                          ? 'વિષય: '
-                          : inputLangDef?.code === 'hi-IN'
-                          ? 'विषय: '
-                          : 'Subject: '}
+                        {getLocalizedBlockLabel('subject', inputLangDef?.code)}:{' '}
                       </span>
                       <span className="font-editorial font-bold text-sm sm:text-base">
-                        {block.text.replace(/^(subject|विषय|વિષય)\s*[:\-—]\s*/i, '')}
+                        {stripSubjectPrefix(block.text)}
                       </span>
                     </div>
                   );
@@ -259,11 +247,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
                       className="my-2 text-munshi-foreground whitespace-pre-line font-medium"
                     >
                       <div className="text-xs text-munshi-muted font-semibold mb-0.5">
-                        {inputLangDef?.code === 'gu-IN'
-                          ? 'પ્રતિ,'
-                          : inputLangDef?.code === 'hi-IN'
-                          ? 'प्रति,'
-                          : 'To,'}
+                        {getLocalizedBlockLabel('recipient', inputLangDef?.code)}
                       </div>
                       {block.text}
                     </div>
@@ -299,11 +283,7 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
                       className="pt-2 text-xs text-munshi-muted border-t border-munshi-border-subtle mt-3 whitespace-pre-line"
                     >
                       <div className="font-semibold mb-0.5">
-                        {inputLangDef?.code === 'gu-IN'
-                          ? 'બીડાણ:'
-                          : inputLangDef?.code === 'hi-IN'
-                          ? 'संलग्नक:'
-                          : 'Enclosures:'}
+                        {getLocalizedBlockLabel('enclosures', inputLangDef?.code)}:
                       </div>
                       {block.text}
                     </div>

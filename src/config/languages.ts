@@ -238,6 +238,28 @@ export function getTTSLanguages(): LanguageDef[] {
   return languages.filter((l) => l.tts);
 }
 
+export function computeSwappedLanguagePair(
+  currentInput: string,
+  currentOutput: string,
+  uiLang: string,
+): { nextInput: string; nextOutput: string } {
+  const nextInput = currentOutput;
+  let nextOutput: string;
+
+  if (currentInput === 'auto' || currentInput === currentOutput) {
+    if (currentOutput.startsWith('en')) {
+      const uiCode = uiLang && uiLang !== 'en' ? `${uiLang}-IN` : 'hi-IN';
+      nextOutput = isValidLang(uiCode) ? uiCode : 'hi-IN';
+    } else {
+      nextOutput = 'en-IN';
+    }
+  } else {
+    nextOutput = currentInput;
+  }
+
+  return { nextInput, nextOutput };
+}
+
 /**
  * Detects predominant script/language of a text based on Unicode character blocks.
  */
