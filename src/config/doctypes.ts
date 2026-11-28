@@ -191,8 +191,8 @@ export const docTypes = [
   {
     id: 'rti',
     category: 'official',
-    labelKey: 'doctype.rti.label',
-    descriptionKey: 'doctype.rti.desc',
+    labelKey: 'doctype.rti_application.label',
+    descriptionKey: 'doctype.rti_application.desc',
     layout: 'letter',
     skeleton: [
       'sender',
@@ -375,8 +375,8 @@ export const docTypes = [
   {
     id: 'resignation',
     category: 'emails',
-    labelKey: 'doctype.resignation.label',
-    descriptionKey: 'doctype.resignation.desc',
+    labelKey: 'doctype.resignation_letter.label',
+    descriptionKey: 'doctype.resignation_letter.desc',
     layout: 'letter',
     skeleton: ['sender', 'date', 'recipient', 'subject', 'salutation', 'body', 'closing'],
     requiredFacts: [
@@ -417,8 +417,8 @@ export const docTypes = [
   {
     id: 'followup',
     category: 'emails',
-    labelKey: 'doctype.followup.label',
-    descriptionKey: 'doctype.followup.desc',
+    labelKey: 'doctype.followup_email.label',
+    descriptionKey: 'doctype.followup_email.desc',
     layout: 'email',
     skeleton: ['subject', 'salutation', 'body', 'closing'],
     requiredFacts: [
@@ -438,8 +438,8 @@ export const docTypes = [
   {
     id: 'thankyou',
     category: 'emails',
-    labelKey: 'doctype.thankyou.label',
-    descriptionKey: 'doctype.thankyou.desc',
+    labelKey: 'doctype.thankyou_note.label',
+    descriptionKey: 'doctype.thankyou_note.desc',
     layout: 'email',
     skeleton: ['subject', 'salutation', 'body', 'closing'],
     requiredFacts: [],
@@ -647,8 +647,8 @@ export const docTypes = [
   {
     id: 'speech_toast',
     category: 'creative',
-    labelKey: 'doctype.speech_toast.label',
-    descriptionKey: 'doctype.speech_toast.desc',
+    labelKey: 'doctype.speech.label',
+    descriptionKey: 'doctype.speech.desc',
     layout: 'prose',
     skeleton: ['title', 'body'],
     requiredFacts: [
@@ -666,8 +666,8 @@ export const docTypes = [
   {
     id: 'greeting',
     category: 'creative',
-    labelKey: 'doctype.greeting.label',
-    descriptionKey: 'doctype.greeting.desc',
+    labelKey: 'doctype.invitation.label',
+    descriptionKey: 'doctype.invitation.desc',
     layout: 'prose',
     skeleton: ['title', 'body'],
     requiredFacts: [

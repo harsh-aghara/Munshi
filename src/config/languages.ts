@@ -247,7 +247,7 @@ export function detectScriptLanguage(text: string): string | null {
   if (/[\u0900-\u097F]/.test(text)) return 'hi-IN'; // Devanagari (Hindi/Marathi)
   if (/[\u0980-\u09FF]/.test(text)) return 'bn-IN'; // Bengali
   if (/[\u0A00-\u0A7F]/.test(text)) return 'pa-IN'; // Gurmukhi (Punjabi)
-  if (/[\u0B00-\u0B7F]/.test(text)) return 'od-IN'; // Odia
+  if (/[\u0B00-\u0B7F]/.test(text)) return 'or-IN'; // Odia
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN'; // Tamil
   if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN'; // Telugu
   if (/[\u0C80-\u0CFF]/.test(text)) return 'kn-IN'; // Kannada
