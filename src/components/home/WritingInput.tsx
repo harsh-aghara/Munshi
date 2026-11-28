@@ -7,6 +7,12 @@ import { VoiceRecorder, formatTime } from '@/lib/audio';
 import { getDocTypeById, docTypes } from '@/config/doctypes';
 import { detectScriptLanguage } from '@/config/languages';
 import { t } from '@/lib/i18n';
+import {
+  createInitialDraftSnapshot,
+  isAbortError,
+  resolveLetterLang,
+  runDraftStreamWithActivity,
+} from '@/lib/draft-stream-activity';
 import { LanguagePairSelector } from '@/components/common/LanguagePairSelector';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import {
@@ -59,6 +65,7 @@ export const WritingInput: React.FC = () => {
     prefs,
     setPrefs,
     setLoading,
+    setEditorActivity,
     setError,
   } = useMunshiStore();
 
@@ -252,19 +259,6 @@ export const WritingInput: React.FC = () => {
       const markdown = status.markdown || '';
       const pages = status.pages || 1;
 
-      const isBill =
-        file.name.toLowerCase().includes('bill') ||
-        file.name.toLowerCase().includes('invoice') ||
-        file.name.toLowerCase().includes('receipt') ||
-        file.name.toLowerCase().includes('bijli') ||
-        markdown.toLowerCase().includes('bill') ||
-        markdown.toLowerCase().includes('kwh') ||
-        markdown.toLowerCase().includes('meter');
-
-      if (isBill && selectedFormat === 'auto') {
-        setSelectedFormat('billing_dispute');
-      }
-
       const doc: CaseDoc = {
         id: `doc_${Date.now()}`,
         name: file.name,
@@ -358,9 +352,7 @@ export const WritingInput: React.FC = () => {
       const effectivePrompt =
         promptText.trim() ||
         (attachedDoc
-          ? `Draft an official representation regarding the attached ${
-              attachedDoc.name.toLowerCase().includes('bill') ? 'utility bill' : 'document'
-            }: ${attachedDoc.name}. Include the relevant account details, dates, and amounts, and request prompt corrective action.`
+          ? `Draft an appropriate document based on the attached document (${attachedDoc.name}), incorporating its key details, dates, and identifiers.`
           : '');
 
       // Resolve input language: respect explicit system default, else voice STT language, else script detection (never hardcoded Hindi)
@@ -370,12 +362,7 @@ export const WritingInput: React.FC = () => {
           ? prefs.dictationLang
           : detectedVoiceLang || detectedScript || prefs.uiLang || 'en-IN';
 
-      const effectiveDocType =
-        selectedFormat === 'auto'
-          ? attachedDoc
-            ? 'billing_dispute'
-            : 'grievance'
-          : selectedFormat;
+      const effectiveDocType = selectedFormat;
 
       const segments: Segment[] = [
         {
@@ -400,14 +387,57 @@ export const WritingInput: React.FC = () => {
         inputLang: inputLang as any,
       });
 
-      // Stage 2: Extracting facts & preparing consultation
+      // Stage 2: Check whether model requested clarifying follow-ups or input is already complete
       setProcessingStage(2);
       setCaseState(understoodCase);
-      setDraft(null);
+
+      if ((understoodCase.missing?.length ?? 0) > 0) {
+        setDraft(null);
+        setActiveView('editor');
+        setActivePhoneTab('document');
+        return;
+      }
+
+      // No follow-ups needed — draft immediately and stream onto the canvas
+      const letterLang = resolveLetterLang(prefs.letterLang, understoodCase.inputLang);
+      const tone = prefs.tone || { id: 'formal' };
+      const initialDraft = createInitialDraftSnapshot(understoodCase, letterLang, tone);
+      const controller = new AbortController();
+
+      setLoading(false);
+      setIsProcessing(false);
+      setDraft(initialDraft, false);
       setActiveView('editor');
       setActivePhoneTab('document');
-    } catch (err: any) {
-      setError(err, handleContinue);
+
+      const { draft: finalDraft, aborted } = await runDraftStreamWithActivity({
+        payload: {
+          case: understoodCase,
+          letterLang,
+          tone,
+          params: understoodCase.params || {},
+          today: new Date().toISOString().split('T')[0],
+        },
+        snapshotDraft: initialDraft,
+        initialOrbState: 'solving',
+        initialText: 'Drafting your document...',
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      setEditorActivity(null);
+      if (aborted || !finalDraft) {
+        setDraft(null, false);
+        return;
+      }
+      setDraft(finalDraft, true);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setDraft(null, false);
+        setError(err as import('@/contracts').ApiError, handleContinue);
+      }
     } finally {
       setLoading(false);
       setIsProcessing(false);
@@ -612,7 +642,13 @@ export const WritingInput: React.FC = () => {
             <textarea
               ref={textareaRef}
               value={promptText}
-              onChange={(e) => setPromptText(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setPromptText(nextVal);
+                if (!nextVal.trim()) {
+                  setDetectedVoiceLang(null);
+                }
+              }}
               onKeyDown={handleKeyDown}
               disabled={isTranscribingAudio}
               placeholder={

@@ -1,4 +1,5 @@
 import { MunshiApiClient } from '@/lib/api-client';
+import { getDocTypeById } from '@/config/doctypes';
 import type {
   BlockRole,
   CaseState,
@@ -8,6 +9,27 @@ import type {
   ToneChoice,
 } from '@/contracts';
 import type { EditorActivity, EditorOrbState } from '@/store/useMunshiStore';
+
+export function resolveLetterLang(letterLangPref: string, inputLang?: string): string {
+  return letterLangPref === 'same' ? inputLang || 'en-IN' : letterLangPref;
+}
+
+export function createInitialDraftSnapshot(
+  caseState: CaseState,
+  letterLang: string,
+  tone: ToneChoice = { id: 'formal' },
+): Draft {
+  const docDef = getDocTypeById(caseState.docType);
+  return {
+    caseId: caseState.caseId,
+    version: 1,
+    lang: letterLang,
+    docType: caseState.docType,
+    layout: caseState.customDef?.layout || docDef?.layout || 'letter',
+    tone,
+    blocks: [],
+  };
+}
 
 const ROLE_LABELS: Record<BlockRole, string> = {
   sender: 'sender details',

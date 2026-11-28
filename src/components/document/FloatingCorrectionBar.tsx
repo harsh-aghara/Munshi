@@ -130,7 +130,7 @@ export const FloatingCorrectionBar: React.FC = () => {
         if (blob.size >= 500) {
           const { segments } = await MunshiApiClient.speechToText(
             blob,
-            'auto',
+            prefs.dictationLang || 'auto',
             controller.signal,
           );
           const text = segments.map((s) => s.text).join(' ').trim();

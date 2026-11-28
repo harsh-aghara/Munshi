@@ -4,7 +4,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { MunshiApiClient } from '@/lib/api-client';
 import { VoiceRecorder, globalAudioPlayer, formatTime } from '@/lib/audio';
-import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-activity';
+import {
+  createInitialDraftSnapshot,
+  isAbortError,
+  resolveLetterLang,
+  runDraftStreamWithActivity,
+} from '@/lib/draft-stream-activity';
 import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { t } from '@/lib/i18n';
@@ -75,7 +80,8 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
   const docTypeDef = getDocTypeById(caseState.docType);
   const missingQuestions: MissingFact[] = caseState.missing || [];
   const inputLangDef = getLanguageByCode(caseState.inputLang || prefs.dictationLang || 'en-IN');
-  const targetDocTypeTitle = docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : 'Document';
+  const targetDocTypeTitle =
+    caseState.customDef?.label || (docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : 'Document');
 
   // Bulbul TTS for follow-up question
   const handlePlayQuestion = async (mf: MissingFact) => {
@@ -169,20 +175,9 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     const controller = new AbortController();
 
     try {
-      const letterLang =
-        prefs.letterLang === 'same'
-          ? effectiveCase.inputLang || 'en-IN'
-          : prefs.letterLang;
-
-      const initialDraft: Draft = {
-        caseId: effectiveCase.caseId,
-        version: 1,
-        lang: letterLang,
-        docType: effectiveCase.docType,
-        layout: docTypeDef?.layout || 'letter',
-        tone: prefs.tone || { id: 'formal' },
-        blocks: [],
-      };
+      const letterLang = resolveLetterLang(prefs.letterLang, effectiveCase.inputLang);
+      const tone = prefs.tone || { id: 'formal' };
+      const initialDraft = createInitialDraftSnapshot(effectiveCase, letterLang, tone);
       setDraft(initialDraft, false);
 
       const { draft: finalDraft, aborted } = await runDraftStreamWithActivity({

@@ -35,6 +35,7 @@ export const EditorWorkspace: React.FC = () => {
     prefs,
     setPrefs,
     statusNotification,
+    editorActivity,
     setEditorActivity,
     notifySuccess,
     setError,
@@ -304,8 +305,10 @@ export const EditorWorkspace: React.FC = () => {
     }
   };
 
+  const isStreamingDraft = Boolean(draft && draft.blocks.length === 0 && editorActivity);
+  const hasDraftToDisplay = Boolean(draft && (draft.blocks.length > 0 || editorActivity));
   const isEmptyLanding =
-    (!draft || draft.blocks.length === 0) &&
+    !hasDraftToDisplay &&
     !(caseState && (caseState.missing?.length ?? 0) > 0);
   const isSidePanelOpen =
     evidenceDrawerOpen || (verifyDrawerOpen && Boolean(draft && inputLangCode));
@@ -342,7 +345,7 @@ export const EditorWorkspace: React.FC = () => {
               isEmptyLanding ? 'overflow-hidden' : 'overflow-y-auto'
             }`}
           >
-            {caseState && (!draft || draft.blocks.length === 0) && (caseState.missing?.length ?? 0) > 0 ? (
+            {caseState && (!draft || draft.blocks.length === 0) && !isStreamingDraft && (caseState.missing?.length ?? 0) > 0 ? (
               <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
                 <PreDraftConsultation
                   onDraftGenerated={(newDraft) => {
@@ -351,7 +354,7 @@ export const EditorWorkspace: React.FC = () => {
                   }}
                 />
               </div>
-            ) : !draft || draft.blocks.length === 0 ? (
+            ) : !hasDraftToDisplay || !draft ? (
               <EditorEmptyState />
             ) : (
               <div className="w-full max-w-[860px] mx-auto flex flex-col items-center justify-start pb-6 sm:pb-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
@@ -425,7 +428,7 @@ export const EditorWorkspace: React.FC = () => {
             )}
           </div>
 
-          {draft && draft.blocks.length > 0 && (
+          {hasDraftToDisplay && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-munshi-bg/90 to-transparent z-10 no-print"
@@ -433,7 +436,7 @@ export const EditorWorkspace: React.FC = () => {
           )}
         </div>
 
-        {draft && draft.blocks.length > 0 && (
+        {hasDraftToDisplay && (
           <div className="shrink-0 px-4 sm:px-6 pt-1 pb-3 sm:pb-4 bg-munshi-bg z-20 no-print">
             <FloatingCorrectionBar />
           </div>
