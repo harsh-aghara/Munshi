@@ -23,6 +23,7 @@ import {
   stripSubjectPrefix,
 } from '../src/lib/document-blocks.ts';
 import { useMunshiStore } from '../src/store/useMunshiStore.ts';
+import { ROUTES, getEditorHref, resolveViewFromPathname } from '../src/lib/routes.ts';
 import type { Draft } from '../src/contracts/index.ts';
 import { validateDocumentFile } from '../src/lib/document-validation.ts';
 
@@ -529,6 +530,48 @@ test('Dynamic greetings & rotating examples: i18n interpolation and cycling', ()
     assert.ok(hiText.length > 20, `Hindi placeholder ${i} should be populated`);
     assert.ok(guText.length > 20, `Gujarati placeholder ${i} should be populated`);
   }
+});
+
+test('Onboarding gate & saveUserProfile: enforces non-optional fullName and tracks profile load state', async () => {
+  const store = useMunshiStore.getState();
+
+  store.setAuthSession({
+    id: 'user_onboard_1',
+    name: 'Test User',
+    email: 'test@example.com',
+    image: null,
+  });
+  assert.equal(useMunshiStore.getState().authStatus, 'authenticated');
+  assert.equal(useMunshiStore.getState().isProfileLoaded, false);
+
+  // Whitespace-only fullName must be rejected
+  const rejected = await store.saveUserProfile({
+    fullName: '   ',
+    email: 'test@example.com',
+    phone: '',
+    address: '',
+  });
+  assert.equal(rejected, false, 'Whitespace-only fullName must fail validation');
+
+  // Sign-out resets auth + profile state cleanly
+  await store.signOutUser();
+  assert.equal(useMunshiStore.getState().authStatus, 'unauthenticated');
+  assert.equal(useMunshiStore.getState().isProfileLoaded, false);
+  assert.equal(useMunshiStore.getState().userProfile.fullName, '');
+});
+
+test('Multi-page route helpers: resolveViewFromPathname and getEditorHref map Munshi routes cleanly', () => {
+  assert.equal(resolveViewFromPathname('/'), 'home');
+  assert.equal(resolveViewFromPathname('/editor'), 'editor');
+  assert.equal(resolveViewFromPathname('/draft/case_123'), 'editor');
+  assert.equal(resolveViewFromPathname('/documents'), 'documents');
+  assert.equal(resolveViewFromPathname('/templates'), 'templates');
+  assert.equal(resolveViewFromPathname('/profile'), 'profile');
+  assert.equal(resolveViewFromPathname('/settings'), 'settings');
+  assert.equal(resolveViewFromPathname('/unknown-path'), 'home');
+
+  assert.equal(getEditorHref(null), ROUTES.editor);
+  assert.equal(getEditorHref('case_abc-123'), '/draft/case_abc-123');
 });
 
 

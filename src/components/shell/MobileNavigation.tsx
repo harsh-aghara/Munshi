@@ -1,16 +1,20 @@
 'use client';
 
 import React from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
+import { ROUTES, getEditorHref } from '@/lib/routes';
 import {
   PenLine,
   Settings,
   FileEdit,
   Files,
+  User,
 } from 'lucide-react';
 
 export const MobileNavigation: React.FC = () => {
-  const { activeView, setActiveView, draft, caseState } = useMunshiStore();
+  const router = useRouter();
+  const { activeView, activeCaseId, draft, caseState } = useMunshiStore();
 
   const hasActiveSession = !!(draft || caseState);
 
@@ -19,7 +23,7 @@ export const MobileNavigation: React.FC = () => {
       id: 'home' as const,
       label: 'New',
       icon: PenLine,
-      onClick: () => setActiveView('home'),
+      onClick: () => router.push(ROUTES.home),
     },
     ...(hasActiveSession
       ? [
@@ -28,7 +32,7 @@ export const MobileNavigation: React.FC = () => {
             label: draft ? 'Editor' : 'Capture',
             icon: FileEdit,
             badge: draft ? `v${draft.version}` : undefined,
-            onClick: () => setActiveView('editor'),
+            onClick: () => router.push(getEditorHref(activeCaseId)),
           },
         ]
       : []),
@@ -36,13 +40,19 @@ export const MobileNavigation: React.FC = () => {
       id: 'documents' as const,
       label: 'Docs',
       icon: Files,
-      onClick: () => setActiveView('documents'),
+      onClick: () => router.push(ROUTES.documents),
+    },
+    {
+      id: 'profile' as const,
+      label: 'Profile',
+      icon: User,
+      onClick: () => router.push(ROUTES.profile),
     },
     {
       id: 'settings' as const,
       label: 'Settings',
       icon: Settings,
-      onClick: () => setActiveView('settings'),
+      onClick: () => router.push(ROUTES.settings),
     },
   ];
 

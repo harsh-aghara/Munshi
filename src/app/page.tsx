@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { AppShell } from '@/components/shell/AppShell';
+import { HomeScreen } from '@/components/home/HomeScreen';
 
-export default function Home() {
-  return <AppShell />;
+export default function HomePage() {
+  return <HomeScreen />;
 }

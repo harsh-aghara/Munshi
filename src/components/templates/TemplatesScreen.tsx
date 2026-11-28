@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { docTypes, categories, getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
+import { ROUTES } from '@/lib/routes';
 import {
   LayoutTemplate,
   Search,
@@ -15,13 +17,14 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 
 export const TemplatesScreen: React.FC = () => {
-  const { setActiveView, setPrefs, prefs } = useMunshiStore();
+  const router = useRouter();
+  const { setPrefs, prefs } = useMunshiStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleUseTemplate = (docTypeId: string) => {
     setPrefs({ lastDocType: docTypeId });
-    setActiveView('home');
+    router.push(ROUTES.home);
   };
 
   const filteredDocTypes = docTypes.filter((dt) => {

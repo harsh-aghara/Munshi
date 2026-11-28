@@ -3,16 +3,34 @@ import {
   saveDocument,
   getSavedDocuments,
   deleteSavedDocument,
+  clearAllSavedDocuments,
   type SavedDocument,
 } from '@/lib/documents-storage';
 import type {
+  CaseDetail,
   CaseState,
+  CaseSummary,
   Draft,
   Contact,
   Prefs,
   ApiError,
   Lang,
 } from '@/contracts';
+
+function toCaseSummary(detail: CaseDetail): CaseSummary {
+  return {
+    id: detail.id,
+    title: detail.title,
+    isTitleCustom: detail.isTitleCustom,
+    docType: detail.docType,
+    layout: detail.layout,
+    lang: detail.lang,
+    wordCount: detail.wordCount,
+    isPinned: detail.isPinned,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+  };
+}
 
 const STORE_VERSION = 'v4.0.0';
 const SESSION_STORAGE_KEY = `munshi_session_${STORE_VERSION}`;
@@ -57,6 +75,15 @@ interface PersistedSession {
   contacts: Contact[];
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  image?: string | null;
+}
+
+export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+
 export interface MunshiStoreState {
   caseState: CaseState | null;
   draft: Draft | null;
@@ -65,6 +92,14 @@ export interface MunshiStoreState {
   contacts: Contact[];
   focusedEvidenceId: string | null;
   lastSavedAt: Date | null;
+  activeCaseId: string | null;
+  savedCases: CaseSummary[];
+  isSavingCloud: boolean;
+
+  authUser: AuthUser | null;
+  authStatus: AuthStatus;
+  isProfileLoaded: boolean;
+  showSignInModal: boolean;
 
   prefs: Prefs;
   userProfile: UserProfile;
@@ -82,7 +117,7 @@ export interface MunshiStoreState {
   error: ApiError | null;
   errorRetryAction: (() => void) | null;
   activePhoneTab: 'capture' | 'document';
-  activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'settings';
+  activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'profile' | 'settings';
   editorViewMode: 'single' | 'side-by-side';
   isPlayingTTS: boolean;
   currentTTSBlockId: string | null;
@@ -93,12 +128,22 @@ export interface MunshiStoreState {
   showShortcutsModal: boolean;
   showProfileModal: boolean;
 
+  setShowSignInModal: (show: boolean) => void;
+  setAuthSession: (user: AuthUser | null) => void;
+  loadCloudData: (query?: string) => Promise<void>;
+  signOutUser: () => Promise<void>;
+  syncDraftToCloud: (draftToSave?: Draft | null) => Promise<void>;
+  renameSavedDraft: (caseId: string, title: string) => Promise<void>;
+  togglePinSavedDraft: (caseId: string) => Promise<void>;
+  openCloudCase: (caseId: string) => Promise<void>;
+
   setActiveView: (view: MunshiStoreState['activeView']) => void;
   setEditorViewMode: (mode: 'single' | 'side-by-side') => void;
   toggleSidebar: () => void;
   setSidebarExpanded: (expanded: boolean) => void;
   setTheme: (theme: ThemeMode) => void;
   setUserProfile: (profile: Partial<UserProfile>) => void;
+  saveUserProfile: (profile: UserProfile) => Promise<boolean>;
   setAccessCode: (code: string) => void;
   setAccessDenied: (denied: boolean) => void;
   setPrefs: (partial: Partial<Prefs>) => void;
@@ -242,6 +287,37 @@ function loadInitialSession(): PersistedSession {
   };
 }
 
+let cloudSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let profileSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleCloudDraftSave(delayMs = 1200): void {
+  if (typeof window === 'undefined') return;
+  if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => {
+    void useMunshiStore.getState().syncDraftToCloud();
+  }, delayMs);
+}
+
+function scheduleCloudProfileSave(delayMs = 400): void {
+  if (typeof window === 'undefined') return;
+  if (profileSaveTimer) clearTimeout(profileSaveTimer);
+  profileSaveTimer = setTimeout(async () => {
+    const state = useMunshiStore.getState();
+    if (state.authStatus !== 'authenticated') return;
+    try {
+      const { MunshiApiClient } = await import('@/lib/api-client');
+      await MunshiApiClient.updateProfile({
+        userProfile: state.userProfile,
+        prefs: state.prefs,
+        theme: state.theme,
+        editorViewMode: state.editorViewMode,
+      });
+    } catch {
+      // Non-blocking background sync
+    }
+  }, delayMs);
+}
+
 export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   caseState: null,
   draft: null,
@@ -250,6 +326,14 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   contacts: [],
   focusedEvidenceId: null,
   lastSavedAt: null,
+  activeCaseId: null,
+  savedCases: [],
+  isSavingCloud: false,
+
+  authUser: null,
+  authStatus: 'loading',
+  isProfileLoaded: false,
+  showSignInModal: false,
 
   prefs: defaultPrefs,
   userProfile: defaultProfile,
@@ -277,11 +361,192 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   showShortcutsModal: false,
   showProfileModal: false,
 
+  setShowSignInModal: (show) => set({ showSignInModal: show }),
+
+  setAuthSession: (user) => {
+    const prevUserId = get().authUser?.id;
+    if (user) {
+      const isNewSessionUser = prevUserId !== user.id;
+      set({
+        authUser: user,
+        authStatus: 'authenticated',
+        isAccessDenied: false,
+        showSignInModal: false,
+        ...(isNewSessionUser ? { isProfileLoaded: false } : {}),
+      });
+      if (isNewSessionUser) {
+        void get().loadCloudData();
+      }
+    } else {
+      set({
+        authUser: null,
+        authStatus: 'unauthenticated',
+        isProfileLoaded: false,
+        savedCases: [],
+        activeCaseId: null,
+      });
+    }
+  },
+
+  loadCloudData: async (query) => {
+    if (typeof window === 'undefined' || get().authStatus !== 'authenticated') return;
+    try {
+      const { MunshiApiClient } = await import('@/lib/api-client');
+      const [casesList, profileData] = await Promise.all([
+        MunshiApiClient.listCases(query),
+        query === undefined ? MunshiApiClient.getProfile() : Promise.resolve(null),
+      ]);
+
+      const updates: Partial<MunshiStoreState> = { savedCases: casesList };
+      if (profileData) {
+        updates.userProfile = profileData.userProfile;
+        updates.prefs = profileData.prefs;
+        updates.theme = profileData.theme;
+        updates.editorViewMode = profileData.editorViewMode;
+        updates.isProfileLoaded = true;
+        applyThemeClass(profileData.theme);
+      }
+      set(updates);
+    } catch (err) {
+      console.error('Failed to load cloud data', err);
+    }
+  },
+
+  signOutUser: async () => {
+    if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+    if (profileSaveTimer) clearTimeout(profileSaveTimer);
+    try {
+      const { signOut } = await import('@/lib/auth-client');
+      await signOut();
+    } catch (err) {
+      console.error('Sign out error', err);
+    }
+
+    clearSession();
+    clearAllSavedDocuments();
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_PROFILE_KEY);
+        sessionStorage.removeItem(ACCESS_CODE_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    set({
+      authUser: null,
+      authStatus: 'unauthenticated',
+      isProfileLoaded: false,
+      savedCases: [],
+      activeCaseId: null,
+      caseState: null,
+      draft: null,
+      draftHistory: [],
+      draftHistoryIndex: -1,
+      contacts: [],
+      focusedEvidenceId: null,
+      lastSavedAt: null,
+      userProfile: defaultProfile,
+      activeView: 'home',
+    });
+  },
+
+  syncDraftToCloud: async (draftToSave) => {
+    const state = get();
+    const targetDraft = draftToSave ?? state.draft;
+    if (
+      typeof window === 'undefined' ||
+      state.authStatus !== 'authenticated' ||
+      !targetDraft ||
+      targetDraft.blocks.length === 0
+    ) {
+      return;
+    }
+
+    try {
+      set({ isSavingCloud: true });
+      const { MunshiApiClient } = await import('@/lib/api-client');
+
+      if (state.activeCaseId) {
+        const updated = await MunshiApiClient.updateCase(state.activeCaseId, {
+          draft: targetDraft,
+          caseState: state.caseState,
+        });
+        const summary = toCaseSummary(updated);
+        set((prev) => ({
+          isSavingCloud: false,
+          lastSavedAt: new Date(updated.updatedAt),
+          savedCases: prev.savedCases.map((c) => (c.id === updated.id ? summary : c)),
+        }));
+      } else {
+        const created = await MunshiApiClient.createCase({
+          draft: targetDraft,
+          caseState: state.caseState,
+        });
+        const summary = toCaseSummary(created);
+        set((prev) => ({
+          isSavingCloud: false,
+          activeCaseId: created.id,
+          lastSavedAt: new Date(created.updatedAt),
+          savedCases: [summary, ...prev.savedCases.filter((c) => c.id !== created.id)],
+        }));
+      }
+    } catch (err) {
+      set({ isSavingCloud: false });
+      console.error('Failed to sync draft to cloud', err);
+    }
+  },
+
+  renameSavedDraft: async (caseId, title) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    if (get().authStatus !== 'authenticated') return;
+    const { MunshiApiClient } = await import('@/lib/api-client');
+    const updated = await MunshiApiClient.updateCase(caseId, { title: trimmed });
+    set((prev) => ({
+      savedCases: prev.savedCases.map((c) =>
+        c.id === caseId ? { ...c, title: updated.title, isTitleCustom: true, updatedAt: updated.updatedAt } : c,
+      ),
+    }));
+  },
+
+  togglePinSavedDraft: async (caseId) => {
+    if (get().authStatus !== 'authenticated') return;
+    const target = get().savedCases.find((c) => c.id === caseId);
+    if (!target) return;
+    const nextPinned = !target.isPinned;
+    const { MunshiApiClient } = await import('@/lib/api-client');
+    const updated = await MunshiApiClient.updateCase(caseId, { isPinned: nextPinned });
+    set((prev) => ({
+      savedCases: prev.savedCases.map((c) =>
+        c.id === caseId ? { ...c, isPinned: updated.isPinned, updatedAt: updated.updatedAt } : c,
+      ),
+    }));
+  },
+
+  openCloudCase: async (caseId) => {
+    const { MunshiApiClient } = await import('@/lib/api-client');
+    const detail = await MunshiApiClient.getCase(caseId);
+    const caseState = detail.caseState ?? null;
+    persistSession({ caseState, draft: detail.draft, contacts: caseState?.contacts || [] });
+    set({
+      activeCaseId: detail.id,
+      draft: detail.draft,
+      draftHistory: [detail.draft],
+      draftHistoryIndex: 0,
+      caseState,
+      contacts: caseState?.contacts || [],
+      lastSavedAt: new Date(detail.updatedAt),
+      activeView: 'editor',
+    });
+  },
+
   setActiveView: (view) => set({ activeView: view }),
 
   setEditorViewMode: (mode) => {
     writeStorageItem(LOCAL_STORAGE_VIEW_MODE_KEY, mode);
     set({ editorViewMode: mode });
+    scheduleCloudProfileSave();
   },
 
   toggleSidebar: () =>
@@ -300,14 +565,53 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     writeStorageItem(LOCAL_STORAGE_THEME_KEY, theme);
     applyThemeClass(theme);
     set({ theme });
+    scheduleCloudProfileSave();
   },
 
   setUserProfile: (profile) =>
     set((state) => {
       const updated = { ...state.userProfile, ...profile };
       writeStorageItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(updated));
+      scheduleCloudProfileSave();
       return { userProfile: updated };
     }),
+
+  saveUserProfile: async (profile) => {
+    const trimmed: UserProfile = {
+      fullName: profile.fullName.trim(),
+      email: profile.email.trim(),
+      phone: profile.phone.trim(),
+      address: profile.address.trim(),
+      designation: profile.designation?.trim() || undefined,
+      organization: profile.organization?.trim() || undefined,
+    };
+    if (!trimmed.fullName) return false;
+
+    if (profileSaveTimer) clearTimeout(profileSaveTimer);
+    const state = get();
+
+    if (state.authStatus === 'authenticated') {
+      try {
+        const { MunshiApiClient } = await import('@/lib/api-client');
+        const result = await MunshiApiClient.updateProfile({
+          userProfile: trimmed,
+          prefs: state.prefs,
+          theme: state.theme,
+          editorViewMode: state.editorViewMode,
+        });
+        writeStorageItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(result.userProfile));
+        set({ userProfile: result.userProfile, isProfileLoaded: true });
+        return true;
+      } catch (err) {
+        console.error('Failed to save user profile', err);
+        return false;
+      }
+    }
+
+    writeStorageItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(trimmed));
+    set({ userProfile: trimmed });
+    return true;
+  },
 
   setShowShortcutsModal: (show) => set({ showShortcutsModal: show }),
   setShowProfileModal: (show) => set({ showProfileModal: show }),
@@ -323,6 +627,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     set((state) => {
       const updated = { ...state.prefs, ...partial };
       writeStorageItem(LOCAL_STORAGE_PREFS_KEY, JSON.stringify(updated));
+      scheduleCloudProfileSave();
       return { prefs: updated };
     }),
 
@@ -345,8 +650,14 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
 
       let lastSavedAt = state.lastSavedAt;
       if (newDraft && typeof window !== 'undefined') {
-        saveDocument(newDraft, state.caseState);
-        lastSavedAt = new Date();
+        if (state.authStatus === 'authenticated') {
+          if (newDraft.blocks.length > 0 && addToHistory) {
+            scheduleCloudDraftSave(400);
+          }
+        } else {
+          saveDocument(newDraft, state.caseState);
+          lastSavedAt = new Date();
+        }
       }
 
       persistSession({ caseState: state.caseState, draft: newDraft, contacts: state.contacts });
@@ -390,6 +701,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
         ),
       };
       persistSession({ caseState: state.caseState, draft: updatedDraft, contacts: state.contacts });
+      if (state.authStatus === 'authenticated' && state.activeCaseId) {
+        scheduleCloudDraftSave(1500);
+      }
       return { draft: updatedDraft };
     }),
 
@@ -532,6 +846,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   resetNewCase: () => {
     clearSession();
     set({
+      activeCaseId: null,
       caseState: null,
       draft: null,
       draftHistory: [],
@@ -558,6 +873,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   closeActiveDraft: () => {
     clearSession();
     set({
+      activeCaseId: null,
       caseState: null,
       draft: null,
       draftHistory: [],
@@ -574,6 +890,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   saveCurrentDraft: () => {
     const state = get();
     if (!state.draft) return false;
+    if (state.authStatus === 'authenticated') {
+      void state.syncDraftToCloud(state.draft);
+      return true;
+    }
     saveDocument(state.draft, state.caseState);
     set({ lastSavedAt: new Date() });
     return true;
@@ -583,6 +903,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const caseState = savedDoc.caseState || null;
     persistSession({ caseState, draft: savedDoc.draft, contacts: [] });
     set({
+      activeCaseId: savedDoc.id,
       draft: savedDoc.draft,
       draftHistory: [savedDoc.draft],
       draftHistoryIndex: 0,
@@ -593,8 +914,19 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   deleteSavedDraft: (docId) => {
+    const state = get();
+    if (state.authStatus === 'authenticated') {
+      set((prev) => ({
+        savedCases: prev.savedCases.filter((c) => c.id !== docId),
+      }));
+      void import('@/lib/api-client').then(({ MunshiApiClient }) =>
+        MunshiApiClient.deleteCase(docId).catch((err) =>
+          console.error('Failed to delete cloud case', err),
+        ),
+      );
+    }
     const updatedDocs = deleteSavedDocument(docId);
-    if (get().draft?.caseId === docId) {
+    if (get().activeCaseId === docId || get().draft?.caseId === docId) {
       get().closeActiveDraft();
     }
     return updatedDocs;

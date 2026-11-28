@@ -1,26 +1,36 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { MobileNavigation } from './MobileNavigation';
-import { HomeScreen } from '@/components/home/HomeScreen';
-import { EditorWorkspace } from '@/components/document/EditorWorkspace';
-import { DocumentsScreen } from '@/components/documents/DocumentsScreen';
-import { TemplatesScreen } from '@/components/templates/TemplatesScreen';
-import { SettingsScreen } from '@/components/settings/SettingsScreen';
 import { SendModal } from '@/components/SendModal';
 import { LanguageChangeDialog } from '@/components/LanguageChangeDialog';
 import { CustomTypeBuilder } from '@/components/CustomTypeBuilder';
 import { StatusNotificationBar } from '@/components/StatusNotificationBar';
 import { UserProfileModal } from '@/components/profile/UserProfileModal';
+import { SignInModal } from '@/components/auth/SignInModal';
+import { OnboardingGate } from '@/components/auth/OnboardingGate';
 import { ShortcutsModal } from './ShortcutsModal';
+import { useSession } from '@/lib/auth-client';
+import { ROUTES, getEditorHref, resolveViewFromPathname } from '@/lib/routes';
 
-export const AppShell: React.FC = () => {
+interface AppShellProps {
+  children: React.ReactNode;
+}
+
+const ROUTES_WITHOUT_TOPBAR = new Set(['home', 'editor', 'capture', 'profile', 'settings']);
+
+export const AppShell: React.FC<AppShellProps> = ({ children }) => {
+  const pathname = usePathname();
+  const router = useRouter();
+  const routeView = resolveViewFromPathname(pathname);
+
   const {
     activeView,
-    setActiveView,
+    activeCaseId,
     draft,
     toggleSidebar,
     theme,
@@ -28,12 +38,47 @@ export const AppShell: React.FC = () => {
     editorViewMode,
     setEditorViewMode,
     setShowShortcutsModal,
+    setActiveView,
+    setAuthSession,
+    authStatus,
+    isProfileLoaded,
+    userProfile,
     rehydrate,
   } = useMunshiStore();
+
+  const { data: sessionData, isPending: isSessionPending } = useSession();
 
   useEffect(() => {
     rehydrate();
   }, [rehydrate]);
+
+  useEffect(() => {
+    if (isSessionPending) return;
+    setAuthSession(
+      sessionData?.user
+        ? {
+            id: sessionData.user.id,
+            email: sessionData.user.email,
+            name: sessionData.user.name,
+            image: sessionData.user.image,
+          }
+        : null,
+    );
+  }, [isSessionPending, sessionData, setAuthSession]);
+
+  // Keep store activeView aligned with the current URL pathname
+  useEffect(() => {
+    if (activeView !== routeView) {
+      setActiveView(routeView);
+    }
+  }, [activeView, routeView, setActiveView]);
+
+  // Upgrade /editor to /draft/<id> once the new case is persisted in Postgres
+  useEffect(() => {
+    if (pathname === ROUTES.editor && activeCaseId) {
+      router.replace(ROUTES.draft(activeCaseId));
+    }
+  }, [pathname, activeCaseId, router]);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -61,12 +106,12 @@ export const AppShell: React.FC = () => {
       // Ctrl+1 / Cmd+1 & Ctrl+2 / Cmd+2: Quick jump to Studio / Active Editor
       if ((e.ctrlKey || e.metaKey) && e.key === '1') {
         e.preventDefault();
-        setActiveView('home');
+        router.push(ROUTES.home);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === '2') {
         e.preventDefault();
-        setActiveView('editor');
+        router.push(getEditorHref(activeCaseId));
         return;
       }
 
@@ -100,15 +145,15 @@ export const AppShell: React.FC = () => {
           e.preventDefault();
           setShowShortcutsModal(true);
         } else if (e.key === '1') {
-          setActiveView('home');
+          router.push(ROUTES.home);
         } else if (e.key === '2') {
-          setActiveView('editor');
+          router.push(getEditorHref(activeCaseId));
         } else if (e.key === '3') {
-          setActiveView('documents');
+          router.push(ROUTES.documents);
         } else if (e.key === '4') {
-          setActiveView('templates');
+          router.push(ROUTES.templates);
         } else if (e.key === '5') {
-          setActiveView('settings');
+          router.push(ROUTES.settings);
         }
       }
     };
@@ -122,27 +167,21 @@ export const AppShell: React.FC = () => {
     editorViewMode,
     setEditorViewMode,
     setShowShortcutsModal,
-    setActiveView,
+    router,
+    activeCaseId,
     draft,
   ]);
 
-  const renderActiveView = () => {
-    switch (activeView) {
-      case 'home':
-        return <HomeScreen />;
-      case 'editor':
-      case 'capture':
-        return <EditorWorkspace />;
-      case 'documents':
-        return <DocumentsScreen />;
-      case 'templates':
-        return <TemplatesScreen />;
-      case 'settings':
-        return <SettingsScreen />;
-      default:
-        return <HomeScreen />;
-    }
-  };
+  if (authStatus === 'authenticated' && isProfileLoaded && !userProfile.fullName.trim()) {
+    return <OnboardingGate />;
+  }
+
+  const mainLayoutClass =
+    routeView === 'home'
+      ? 'overflow-y-auto flex flex-col'
+      : routeView === 'editor' || routeView === 'capture'
+        ? 'overflow-hidden flex flex-col'
+        : 'overflow-y-auto';
 
   return (
     <div className="min-h-dvh h-dvh flex bg-munshi-bg text-munshi-foreground selection:bg-munshi-accent selection:text-white transition-colors overflow-x-clip">
@@ -151,9 +190,9 @@ export const AppShell: React.FC = () => {
 
       {/* 2. Main Studio Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0 h-full overflow-hidden">
-        {activeView !== 'home' && activeView !== 'editor' && activeView !== 'capture' && activeView !== 'settings' && <TopBar />}
-        <main className={`flex-1 relative min-h-0 ${activeView === 'home' ? 'overflow-y-auto flex flex-col' : activeView === 'editor' || activeView === 'capture' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'}`}>
-          {renderActiveView()}
+        {!ROUTES_WITHOUT_TOPBAR.has(routeView) && <TopBar />}
+        <main className={`flex-1 relative min-h-0 ${mainLayoutClass}`}>
+          {children}
         </main>
       </div>
 
@@ -166,6 +205,7 @@ export const AppShell: React.FC = () => {
       <LanguageChangeDialog />
       <CustomTypeBuilder />
       <UserProfileModal />
+      <SignInModal />
       <ShortcutsModal />
     </div>
   );
