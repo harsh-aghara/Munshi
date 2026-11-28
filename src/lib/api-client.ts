@@ -151,12 +151,12 @@ export class MunshiApiClient {
         return status;
       }
       if (status.state === 'failed') {
-        throw (status as any).error || {
+        throw {
           code: 'UPSTREAM_ERROR',
-          message: 'Vision processing failed',
+          message: status.error || 'Vision processing failed',
           retryable: true,
           requestId: '',
-        };
+        } satisfies ApiError;
       }
 
       await new Promise((r) => setTimeout(r, delay));

@@ -313,6 +313,7 @@ export const VisionStatusResponseSchema = z.object({
   markdown: z.string().optional(),
   fields: z.array(FactSchema).optional(),
   contacts: z.array(ContactSchema).optional(),
+  error: z.string().optional(),
 });
 export type VisionStatusResponse = z.infer<typeof VisionStatusResponseSchema>;
 

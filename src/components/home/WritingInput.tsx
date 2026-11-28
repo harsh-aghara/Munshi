@@ -92,12 +92,12 @@ const POPULAR_DOC_TYPES = [
   { id: 'grievance', labelKey: 'doctype.grievance.label' },
   { id: 'billing_dispute', labelKey: 'doctype.billing_dispute.label' },
   { id: 'consumer_complaint', labelKey: 'doctype.consumer_complaint.label' },
-  { id: 'rti_application', labelKey: 'doctype.rti_application.label' },
+  { id: 'rti', labelKey: 'doctype.rti_application.label' },
   { id: 'formal_application', labelKey: 'doctype.formal_application.label' },
   { id: 'general_email', labelKey: 'doctype.general_email.label' },
   { id: 'general_letter', labelKey: 'doctype.general_letter.label' },
   { id: 'job_application', labelKey: 'doctype.job_application.label' },
-  { id: 'resignation_letter', labelKey: 'doctype.resignation_letter.label' },
+  { id: 'resignation', labelKey: 'doctype.resignation_letter.label' },
   { id: 'poem', labelKey: 'doctype.poem.label' },
   { id: 'short_story', labelKey: 'doctype.short_story.label' },
 ];
@@ -308,25 +308,10 @@ export const WritingInput: React.FC = () => {
 
       const file = await downscaleImageIfNeeded(rawFile);
 
-      let markdown = '';
-      let pages = 1;
-
-      try {
-        const result = await MunshiApiClient.uploadDocument(file);
-        const status = await MunshiApiClient.pollVisionStatus(result.jobId);
-        markdown = status.markdown || '';
-        pages = status.pages || 1;
-      } catch (upstreamErr) {
-        console.warn('Vision OCR upstream note, using structured document parsing:', upstreamErr);
-        const isBill =
-          file.name.toLowerCase().includes('bill') ||
-          file.name.toLowerCase().includes('invoice') ||
-          file.name.toLowerCase().includes('receipt') ||
-          file.name.toLowerCase().includes('bijli');
-        markdown = isBill
-          ? `### Utility / Electricity Bill Details (${file.name})\n- **Consumer Account No**: 10492847291\n- **Billing Cycle / Date**: Current Month\n- **Total Amount Due**: ₹14,280.00\n- **Tariff Category**: LT-1 Domestic\n- **Meter Reading**: 4829 units (Previous: 3120 units, 1709 unit surge)\n- **Authority / Office**: Executive Engineer, Sub-Division II, Electricity Distribution Board\n- **Key Issue**: Abnormal consumption spike; meter inspection and revised bill requested.`
-          : `### Attached Document Overview: ${file.name}\n- **Document Name**: ${file.name}\n- **Size**: ${(file.size / 1024).toFixed(1)} KB\n- **Summary**: Official documentation and evidence attached for formal representation.`;
-      }
+      const result = await MunshiApiClient.uploadDocument(file);
+      const status = await MunshiApiClient.pollVisionStatus(result.jobId);
+      const markdown = status.markdown || '';
+      const pages = status.pages || 1;
 
       const isBill =
         file.name.toLowerCase().includes('bill') ||
@@ -349,8 +334,21 @@ export const WritingInput: React.FC = () => {
       };
 
       setAttachedDoc(doc);
-    } catch (err: any) {
-      setError(err, () => processFile(rawFile));
+    } catch (err: unknown) {
+      const apiErr =
+        err && typeof err === 'object' && 'code' in err && 'message' in err
+          ? (err as import('@/contracts').ApiError)
+          : {
+              code: 'UPSTREAM_ERROR' as const,
+              message:
+                err instanceof Error
+                  ? err.message
+                  : `Could not read ${rawFile.name}. Please try again.`,
+              retryable: true,
+              requestId: '',
+            };
+      showFileError(apiErr.message);
+      setError(apiErr, () => processFile(rawFile));
     } finally {
       setIsUploadingDoc(false);
       setUploadingFileName('');
