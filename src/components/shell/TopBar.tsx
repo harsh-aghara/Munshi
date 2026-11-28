@@ -51,6 +51,7 @@ export const TopBar: React.FC = () => {
     setIsPlayingTTS,
     editorViewMode,
     setEditorViewMode,
+    lastSavedAt,
   } = useMunshiStore();
 
   const [copied, setCopied] = useState(false);
@@ -171,7 +172,7 @@ export const TopBar: React.FC = () => {
           {/* Center: Language Pair & Save Status */}
           <div className="hidden md:flex items-center gap-3">
             <LanguagePairSelector compact />
-            <SaveStatus />
+            <SaveStatus lastSaved={lastSavedAt} />
           </div>
 
           {/* Right: Actions, Split View, Listen, PDF, Send, Theme */}

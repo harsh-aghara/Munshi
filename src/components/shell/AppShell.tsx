@@ -10,11 +10,9 @@ import { EditorWorkspace } from '@/components/document/EditorWorkspace';
 import { DocumentsScreen } from '@/components/documents/DocumentsScreen';
 import { TemplatesScreen } from '@/components/templates/TemplatesScreen';
 import { SettingsScreen } from '@/components/settings/SettingsScreen';
-import { AccessCodeModal } from '@/components/AccessCodeModal';
 import { SendModal } from '@/components/SendModal';
 import { LanguageChangeDialog } from '@/components/LanguageChangeDialog';
 import { CustomTypeBuilder } from '@/components/CustomTypeBuilder';
-import { NewCaseModal } from '@/components/NewCaseModal';
 import { StatusNotificationBar } from '@/components/StatusNotificationBar';
 import { UserProfileModal } from '@/components/profile/UserProfileModal';
 import { ShortcutsModal } from './ShortcutsModal';
@@ -164,11 +162,9 @@ export const AppShell: React.FC = () => {
 
       {/* 4. Global Modals & System Alerts */}
       <StatusNotificationBar />
-      <AccessCodeModal />
       <SendModal />
       <LanguageChangeDialog />
       <CustomTypeBuilder />
-      <NewCaseModal />
       <UserProfileModal />
       <ShortcutsModal />
     </div>

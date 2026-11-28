@@ -15,7 +15,6 @@ export const StatusNotificationBar: React.FC = () => {
     prefs,
     activeView,
     showSendModal,
-    showNewCaseModal,
     showLangChangeDialog,
     showCustomTypeModal,
     showShortcutsModal,
@@ -25,7 +24,6 @@ export const StatusNotificationBar: React.FC = () => {
   // Suppress all global status bars when a modal is open so status never leaks or dims behind modals
   const isAnyModalOpen =
     showSendModal ||
-    showNewCaseModal ||
     !!showLangChangeDialog ||
     showCustomTypeModal ||
     showShortcutsModal ||
