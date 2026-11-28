@@ -1,9 +1,10 @@
 /**
- * Unit tests for pure logic (PRD Section 12).
- * Run with: node --experimental-strip-types tests/pure-logic.test.ts
+ * Unit tests for pure domain, grounding, extraction, and validation logic.
+ * Run with: node --loader ./scripts/loader.mjs --experimental-strip-types tests/pure-logic.test.ts
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import enMessages from '../src/messages/en.ts';
 
 import {
   normalizeOcrText,
@@ -60,6 +61,7 @@ import {
   DraftSchema,
   CommandResultSchema,
   ApiErrorSchema,
+  VisionStatusResponseSchema,
 } from '../src/contracts/index.ts';
 
 import { formatTime } from '../src/lib/audio.ts';
@@ -297,6 +299,11 @@ test('doctypes registry is valid and includes all required categories', () => {
   assert.equal(rti.grounding, 'strict');
   assert.equal(rti.disclaimer, true);
   assert.equal(rti.hasRecipient, true);
+
+  for (const dt of docTypes) {
+    assert.ok(enMessages[dt.labelKey], `Missing en labelKey for ${dt.id}: ${dt.labelKey}`);
+    assert.ok(enMessages[dt.descriptionKey], `Missing en descriptionKey for ${dt.id}: ${dt.descriptionKey}`);
+  }
 });
 
 test('tone registry validates allowed tones per type', () => {
@@ -392,6 +399,12 @@ test('Zod contracts validate core domain structures', () => {
     requestId: 'req_123',
   });
   assert.equal(validErr.success, true);
+
+  const failedVision = VisionStatusResponseSchema.safeParse({
+    state: 'failed',
+    error: 'Unsupported image format',
+  });
+  assert.equal(failedVision.success, true);
 });
 
 // ── 7. Script Detection and Language Safeguards ──────────────────────────────
@@ -399,6 +412,7 @@ test('Zod contracts validate core domain structures', () => {
 test('detectScriptLanguage accurately recognizes Indic and Latin scripts', () => {
   assert.equal(detectScriptLanguage('ગ્રેડિંગ અંગેની ફરિયાદ'), 'gu-IN');
   assert.equal(detectScriptLanguage('यह एक औपचारिक पत्र है'), 'hi-IN');
+  assert.equal(detectScriptLanguage('ଓଡ଼ିଆ ଭାଷା'), 'or-IN');
   assert.equal(detectScriptLanguage('This is a formal letter'), 'en-IN');
   assert.equal(detectScriptLanguage('12345 67890'), null);
 });

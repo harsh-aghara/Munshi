@@ -1,5 +1,5 @@
 /**
- * Frontend unit & integration tests (PRD Section 5 & 12).
+ * Frontend unit & integration tests.
  * Run with: node --loader ./scripts/loader.mjs --experimental-strip-types tests/frontend.test.ts
  */
 import test from 'node:test';
@@ -10,7 +10,18 @@ import { computeWordDiff } from '../src/lib/diff.ts';
 import { t } from '../src/lib/i18n.ts';
 import { getDocType, docTypes, categories } from '../src/config/doctypes.ts';
 import { getTone, tones } from '../src/config/tones.ts';
-import { getLanguage, languages } from '../src/config/languages.ts';
+import {
+  computeSwappedLanguagePair,
+  getLanguage,
+  languages,
+} from '../src/config/languages.ts';
+import {
+  getDraftTitle,
+  getLocalizedBlockLabel,
+  getUnfilledBlankSlots,
+  hasExistingSubjectPrefix,
+  stripSubjectPrefix,
+} from '../src/lib/document-blocks.ts';
 import { useMunshiStore } from '../src/store/useMunshiStore.ts';
 import type { Draft } from '../src/contracts/index.ts';
 import { validateDocumentFile } from '../src/lib/document-validation.ts';
@@ -128,7 +139,7 @@ test('Zustand store: manages draft version history, undo, and redo', () => {
   assert.equal(useMunshiStore.getState().draft?.blocks[0].text, 'Edited draft version');
 });
 
-test('Zustand store: resets new case while strictly keeping preferences (FE-2)', () => {
+test('Zustand store: resets new case while strictly keeping preferences', () => {
   const store = useMunshiStore.getState();
   store.setPrefs({ uiLang: 'hi-IN', dictationLang: 'gu-IN', tone: { id: 'persuasive' } });
 
@@ -298,41 +309,25 @@ test('LanguagePair swap logic: swaps input and output cleanly and handles auto-d
   store.resetNewCase();
   store.setPrefs({ dictationLang: 'gu-IN', letterLang: 'en-IN' });
 
-  const swap = (currentInput: string, currentOutput: string, uiLang: string) => {
-    const nextInput = currentOutput;
-    let nextOutput: string;
-    if (currentInput === 'auto') {
-      if (currentOutput.startsWith('en')) {
-        nextOutput = uiLang && uiLang !== 'en' ? `${uiLang}-IN` : 'hi-IN';
-      } else {
-        nextOutput = 'en-IN';
-      }
-    } else if (currentInput === currentOutput) {
-      nextOutput = currentOutput.startsWith('en')
-        ? uiLang && uiLang !== 'en'
-          ? `${uiLang}-IN`
-          : 'hi-IN'
-        : 'en-IN';
-    } else {
-      nextOutput = currentInput;
-    }
-    return { nextInput, nextOutput };
-  };
-
   // Case 1: gu-IN <-> en-IN direct swap
-  const res1 = swap('gu-IN', 'en-IN', 'gu');
+  const res1 = computeSwappedLanguagePair('gu-IN', 'en-IN', 'gu');
   assert.equal(res1.nextInput, 'en-IN');
   assert.equal(res1.nextOutput, 'gu-IN');
 
   // Case 2: auto <-> gu-IN (Indic output)
-  const res2 = swap('auto', 'gu-IN', 'gu');
+  const res2 = computeSwappedLanguagePair('auto', 'gu-IN', 'gu');
   assert.equal(res2.nextInput, 'gu-IN');
   assert.equal(res2.nextOutput, 'en-IN');
 
   // Case 3: auto <-> en-IN (English output)
-  const res3 = swap('auto', 'en-IN', 'gu');
+  const res3 = computeSwappedLanguagePair('auto', 'en-IN', 'gu');
   assert.equal(res3.nextInput, 'en-IN');
   assert.equal(res3.nextOutput, 'gu-IN');
+
+  // Case 4: identical input & output flips to opposite script
+  const res4 = computeSwappedLanguagePair('en-IN', 'en-IN', 'hi');
+  assert.equal(res4.nextInput, 'en-IN');
+  assert.equal(res4.nextOutput, 'hi-IN');
 });
 
 test('Drag and drop document validation: gracefully validates supported types and file sizes', () => {
@@ -372,10 +367,7 @@ test('Drag and drop document validation: gracefully validates supported types an
   assert.ok(empty.error?.includes('empty (0 bytes)'));
 });
 
-test('Document layout: LetterLayout prefix helper avoids duplicate prefixes across Indic languages', () => {
-  const hasExistingSubjectPrefix = (txt: string): boolean =>
-    /^(subject|विषय|વિષય|பொருள்|విషయం|ವಿಷಯ|വിഷയം|ਵਿਸ਼ਾ|বিষয়|বিষয়)\s*[:\-—]/i.test(txt.trim());
-
+test('Document helpers: prefix detection, localized labels, title, and slot scanning', () => {
   // Existing prefixes should be detected
   assert.equal(hasExistingSubjectPrefix('Subject: Late Registration'), true);
   assert.equal(hasExistingSubjectPrefix('विषय: चिकित्सा अवकाश हेतु'), true);
@@ -386,6 +378,26 @@ test('Document layout: LetterLayout prefix helper avoids duplicate prefixes acro
   assert.equal(hasExistingSubjectPrefix('Permission for late registration exceeding seven days'), false);
   assert.equal(hasExistingSubjectPrefix('પ્રારંભિક વિષય'), false);
   assert.equal(hasExistingSubjectPrefix('विद्युत बिल में सुधार'), false);
+
+  assert.equal(stripSubjectPrefix('Subject: Billing Dispute'), 'Billing Dispute');
+  assert.equal(getLocalizedBlockLabel('subject', 'or-IN'), 'ବିଷୟ');
+  assert.equal(getLocalizedBlockLabel('enclosures', 'hi-IN'), 'संलग्नक');
+
+  const sampleDraft: Draft = {
+    caseId: 'c_helpers',
+    version: 1,
+    lang: 'en-IN',
+    docType: 'grievance',
+    layout: 'letter',
+    tone: { id: 'formal' },
+    blocks: [
+      { id: 'b1', role: 'subject', text: 'Subject: Meter Check for [Consumer ID]', evidenceIds: [], grounding: 'verified' },
+      { id: 'b2', role: 'body', text: 'Please inspect [Meter Number] before [Date].', evidenceIds: [], grounding: 'verified' },
+    ],
+  };
+
+  assert.equal(getDraftTitle(sampleDraft, 'Fallback'), 'Meter Check for [Consumer ID]');
+  assert.deepEqual(getUnfilledBlankSlots(sampleDraft), ['[Consumer ID]', '[Meter Number]', '[Date]']);
 });
 
 test('Document layout: Dynamic block rendering preserves all non-header roles without dropping content', () => {
@@ -461,13 +473,15 @@ test('Draft lifecycle: closeActiveDraft, openSavedDraft, and deleteSavedDraft ma
   store.setDraft(sampleDraft, true);
   assert.equal(useMunshiStore.getState().draft?.caseId, 'case_mgmt_test_1');
 
-  // Explicit save
+  // Explicit save updates lastSavedAt
   const saved = store.saveCurrentDraft();
   assert.equal(saved, true);
+  assert.ok(useMunshiStore.getState().lastSavedAt instanceof Date);
 
   // Close active draft
   store.closeActiveDraft();
   assert.equal(useMunshiStore.getState().draft, null);
+  assert.equal(useMunshiStore.getState().lastSavedAt, null);
   assert.equal(useMunshiStore.getState().activeView, 'home');
 
   // Open saved draft
