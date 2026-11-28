@@ -23,10 +23,11 @@ import {
   PATCH as caseDetailPatch,
   DELETE as caseDetailDelete,
 } from '../src/app/api/cases/[caseId]/route.ts';
-import { GET as profileGet } from '../src/app/api/me/profile/route.ts';
+import { GET as profileGet, PATCH as profilePatch } from '../src/app/api/me/profile/route.ts';
 import { setSessionResolverForTesting } from '../src/server/middleware.ts';
 import { setCasesRepoForTesting, type CasesRepository } from '../src/server/db/cases.ts';
-import type { CaseDetail, CaseSummary } from '../src/contracts/index.ts';
+import { setProfileRepoForTesting, type ProfileRepository } from '../src/server/db/profile.ts';
+import type { CaseDetail, CaseSummary, ProfileSync } from '../src/contracts/index.ts';
 import { checkRateLimit, checkDailyLimit } from '../src/server/rate-limit.ts';
 import { estimateTokens } from '../src/server/text-budget.ts';
 import { planWebSearch } from '../src/server/search/planner.ts';
@@ -819,4 +820,80 @@ test('POST /api/draft verifies new identifiers/dates introduced via edit instruc
       assert.equal(doneFrame.draft.blocks[1].grounding, 'verified');
     },
   );
+});
+
+test('PATCH /api/me/profile enforces Zod validation for profile fields and trims valid data', async () => {
+  const stored: ProfileSync = {
+    userProfile: {
+      fullName: 'Initial User',
+      email: '',
+      phone: '',
+      address: '',
+      designation: '',
+      organization: '',
+    },
+    prefs: {
+      uiLang: 'en-IN',
+      dictationLang: 'auto',
+      letterLang: 'same',
+      tone: { id: 'formal' },
+      lastDocType: 'grievance',
+    },
+    theme: 'light',
+    editorViewMode: 'single',
+  };
+
+  const mockProfileRepo: ProfileRepository = {
+    async getProfile() {
+      return stored;
+    },
+    async updateProfile(_userId, input) {
+      stored.userProfile = { ...stored.userProfile, ...input.userProfile };
+      return stored;
+    },
+  };
+
+  setProfileRepoForTesting(mockProfileRepo);
+  try {
+    const badEmailRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        userProfile: { fullName: 'Ramesh Verma', email: 'bad-email' },
+      }),
+    );
+    assert.equal(badEmailRes.status, 400);
+    assert.equal((await badEmailRes.json()).code, 'VALIDATION_FAILED');
+
+    const badPhoneRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        userProfile: { fullName: 'Ramesh Verma', phone: '123' },
+      }),
+    );
+    assert.equal(badPhoneRes.status, 400);
+    assert.equal((await badPhoneRes.json()).code, 'VALIDATION_FAILED');
+
+    const blankNameRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        userProfile: { fullName: '   ' },
+      }),
+    );
+    assert.equal(blankNameRes.status, 400);
+    assert.equal((await blankNameRes.json()).code, 'VALIDATION_FAILED');
+
+    const okRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        userProfile: {
+          fullName: '  Ramesh Verma  ',
+          email: ' ramesh@example.com ',
+          phone: ' +91 98765 43210 ',
+        },
+      }),
+    );
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.equal(body.userProfile.fullName, 'Ramesh Verma');
+    assert.equal(body.userProfile.email, 'ramesh@example.com');
+    assert.equal(body.userProfile.phone, '+91 98765 43210');
+  } finally {
+    setProfileRepoForTesting(null);
+  }
 });

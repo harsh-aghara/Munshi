@@ -79,6 +79,13 @@ import {
   MAX_OCR_MARKDOWN_CHARS,
 } from '../src/server/text-budget.ts';
 import { extractMarkdownFromVisionPayload } from '../src/server/sarvam/vision.ts';
+import {
+  getUserProfileWarnings,
+  validateDocumentTitle,
+  validateSendEmail,
+  validateUserProfile,
+  validateUserProfileField,
+} from '../src/lib/validation.ts';
 
 // ── 1. Email Regex & OCR Normalization ───────────────────────────────────────
 
@@ -808,4 +815,103 @@ test('buildDraftPrompt enforces document voice without echoing edit commands', (
   assert.match(userPrompt, /APPLY THE EDIT INSTRUCTION/);
   assert.match(userPrompt, /direction to follow, NOT prose to copy/);
   assert.equal(userPrompt.includes('USER BRIEF: "Original brief"'), false);
+});
+
+test('Zod profile validation: enforces required fullName, email, phone, and length bounds', () => {
+  const valid = validateUserProfile({
+    fullName: '  Ramesh Kumar Verma  ',
+    email: ' ramesh@example.com ',
+    phone: ' +91 98765 43210 ',
+    address: ' Flat 302, Gurugram ',
+    designation: ' Resident ',
+    organization: ' RWA ',
+  });
+  assert.equal(valid.success, true);
+  assert.equal(valid.data?.fullName, 'Ramesh Kumar Verma');
+  assert.equal(valid.data?.email, 'ramesh@example.com');
+  assert.deepEqual(valid.fieldErrors, {});
+  assert.deepEqual(valid.warnings, {});
+
+  // Empty optional contact/address fields are allowed but produce non-blocking warnings
+  const minimal = validateUserProfile({
+    fullName: 'Asha Devi',
+    email: '',
+    phone: '',
+    address: '',
+  });
+  assert.equal(minimal.success, true);
+  assert.ok(minimal.warnings.email);
+  assert.ok(minimal.warnings.address);
+
+  // Invalid inputs produce per-field Zod error messages
+  const invalid = validateUserProfile({
+    fullName: ' ',
+    email: 'not-an-email',
+    phone: '987654321',
+    address: 'x'.repeat(501),
+  });
+  assert.equal(invalid.success, false);
+  assert.equal(invalid.fieldErrors.fullName, 'Full name is required.');
+  assert.match(invalid.fieldErrors.email || '', /valid email/i);
+  assert.match(invalid.fieldErrors.phone || '', /10-digit phone number/i);
+  assert.match(invalid.fieldErrors.address || '', /500 characters/i);
+
+  assert.match(validateUserProfileField('fullName', 'A') || '', /at least 2 characters/i);
+  assert.match(validateUserProfileField('phone', 'abc@12345') || '', /only include digits/i);
+  assert.match(validateUserProfileField('phone', '+91 987654321') || '', /10-digit phone number/i);
+  assert.equal(validateUserProfileField('phone', '9876543210'), undefined);
+  assert.equal(validateUserProfileField('phone', '01123456789'), undefined);
+  assert.match(validateUserProfileField('email', 'user@domain.c') || '', /valid email/i);
+  assert.equal(validateUserProfileField('email', ''), undefined);
+
+  const nearLimitWarnings = getUserProfileWarnings({
+    fullName: 'Asha Devi',
+    email: 'asha@example.com',
+    phone: '',
+    address: 'a'.repeat(480),
+  });
+  assert.equal(nearLimitWarnings.address, '20 characters remaining.');
+});
+
+test('Zod send-email validation: validates recipient email, subject, and body', () => {
+  const invalid = validateSendEmail({
+    to: 'invalid-email',
+    subject: '   ',
+    body: '',
+  });
+  assert.equal(invalid.success, false);
+  assert.match(invalid.fieldErrors.to || '', /valid recipient email/i);
+  assert.equal(invalid.fieldErrors.subject, 'Subject is required.');
+  assert.equal(invalid.fieldErrors.body, 'Message body cannot be empty.');
+
+  const valid = validateSendEmail({
+    to: '  official@gov.in ',
+    subject: ' RTI Application ',
+    body: ' Please provide certified copies. ',
+  });
+  assert.equal(valid.success, true);
+  assert.equal(valid.data?.to, 'official@gov.in');
+  assert.equal(valid.data?.subject, 'RTI Application');
+});
+
+test('Zod document rename validation: enforces uniqueness, max length, and reserved characters', () => {
+  const empty = validateDocumentTitle('   ', 'RTI Draft');
+  assert.equal(empty.success, false);
+  assert.match(empty.error || '', /cannot be empty/i);
+
+  const same = validateDocumentTitle('  RTI Draft  ', 'RTI Draft');
+  assert.equal(same.success, false);
+  assert.match(same.error || '', /different/i);
+
+  const badChars = validateDocumentTitle('Invoice: 2026/01*', 'RTI Draft');
+  assert.equal(badChars.success, false);
+  assert.match(badChars.error || '', /cannot contain/i);
+
+  const tooLong = validateDocumentTitle('x'.repeat(161), 'RTI Draft');
+  assert.equal(tooLong.success, false);
+  assert.match(tooLong.error || '', /160 characters/i);
+
+  const nearLimit = validateDocumentTitle('a'.repeat(150), 'RTI Draft');
+  assert.equal(nearLimit.success, true);
+  assert.equal(nearLimit.warning, '10 characters remaining.');
 });

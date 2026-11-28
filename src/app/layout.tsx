@@ -8,14 +8,19 @@ export const metadata: Metadata = {
     'Boliye, dikhaiye, likhiye. Speak it, show it, write it. Real writing assistant for official letters, emails, grievances, and creative writing.',
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('munshi_theme_v2');var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#F7F6F2] text-[#25231F] antialiased selection:bg-[#B66B45] selection:text-white">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-munshi-bg text-munshi-foreground antialiased selection:bg-munshi-accent selection:text-white">
         <AppShell>{children}</AppShell>
       </body>
     </html>

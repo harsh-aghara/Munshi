@@ -399,12 +399,15 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
 
       const updates: Partial<MunshiStoreState> = { savedCases: casesList };
       if (profileData) {
+        const hasCloudProfile = Boolean(profileData.userProfile.fullName.trim());
+        const nextTheme = hasCloudProfile ? profileData.theme : get().theme;
         updates.userProfile = profileData.userProfile;
         updates.prefs = profileData.prefs;
-        updates.theme = profileData.theme;
+        updates.theme = nextTheme;
         updates.editorViewMode = profileData.editorViewMode;
         updates.isProfileLoaded = true;
-        applyThemeClass(profileData.theme);
+        writeStorageItem(LOCAL_STORAGE_THEME_KEY, nextTheme);
+        applyThemeClass(nextTheme);
       }
       set(updates);
     } catch (err) {
@@ -498,11 +501,14 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   renameSavedDraft: async (caseId, title) => {
-    const trimmed = title.trim();
-    if (!trimmed) return;
+    const { DocumentTitleSchema } = await import('@/contracts');
+    const parsed = DocumentTitleSchema.safeParse(title);
+    if (!parsed.success) return;
     if (get().authStatus !== 'authenticated') return;
+    const current = get().savedCases.find((c) => c.id === caseId);
+    if (current && current.title.trim() === parsed.data) return;
     const { MunshiApiClient } = await import('@/lib/api-client');
-    const updated = await MunshiApiClient.updateCase(caseId, { title: trimmed });
+    const updated = await MunshiApiClient.updateCase(caseId, { title: parsed.data });
     set((prev) => ({
       savedCases: prev.savedCases.map((c) =>
         c.id === caseId ? { ...c, title: updated.title, isTitleCustom: true, updatedAt: updated.updatedAt } : c,
@@ -578,15 +584,25 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     }),
 
   saveUserProfile: async (profile) => {
+    const { UserProfileSchema } = await import('@/contracts');
+    const parsed = UserProfileSchema.safeParse({
+      fullName: profile.fullName,
+      email: profile.email,
+      phone: profile.phone,
+      address: profile.address,
+      designation: profile.designation || undefined,
+      organization: profile.organization || undefined,
+    });
+    if (!parsed.success) return false;
+
     const trimmed: UserProfile = {
-      fullName: profile.fullName.trim(),
-      email: profile.email.trim(),
-      phone: profile.phone.trim(),
-      address: profile.address.trim(),
-      designation: profile.designation?.trim() || undefined,
-      organization: profile.organization?.trim() || undefined,
+      fullName: parsed.data.fullName,
+      email: parsed.data.email,
+      phone: parsed.data.phone,
+      address: parsed.data.address,
+      designation: parsed.data.designation || undefined,
+      organization: parsed.data.organization || undefined,
     };
-    if (!trimmed.fullName) return false;
 
     if (profileSaveTimer) clearTimeout(profileSaveTimer);
     const state = get();
