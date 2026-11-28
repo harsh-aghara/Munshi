@@ -11,6 +11,8 @@ const teMessages: Record<string, string> = {
   "app.retry": "మళ్ళీ ప్రయత్నించు",
   "app.loading": "వేచి ఉండండి...",
   "app.save": "భద్రపరచు",
+  "app.saving": "భద్రపరుస్తోంది...",
+  "app.saved": "భద్రపరచబడింది",
   "app.close": "మూసివేయి",
 
   "setup.writing_type": "రచన రకం",

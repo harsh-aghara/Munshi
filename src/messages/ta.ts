@@ -11,6 +11,8 @@ const taMessages: Record<string, string> = {
   "app.retry": "மீண்டும் முயற்சி செய்",
   "app.loading": "காத்திருக்கவும்...",
   "app.save": "சேமி",
+  "app.saving": "சேமிக்கிறது...",
+  "app.saved": "சேமிக்கப்பட்டது",
   "app.close": "மூடு",
 
   "setup.writing_type": "எழுத்து வகை",

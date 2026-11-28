@@ -11,6 +11,8 @@ const hiMessages: Record<string, string> = {
   "app.retry": "पुनः प्रयास करें",
   "app.loading": "प्रतीक्षा करें...",
   "app.save": "सुरक्षित करें",
+  "app.saving": "सुरक्षित हो रहा है...",
+  "app.saved": "सुरक्षित हो गया",
   "app.close": "बंद करें",
 
   "setup.writing_type": "लेखन प्रकार",

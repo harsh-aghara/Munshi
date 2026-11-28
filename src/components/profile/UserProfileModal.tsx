@@ -54,6 +54,7 @@ export const UserProfileModal: React.FC = () => {
       <ProfileForm
         initialProfile={userProfile}
         submitLabel={t('app.save', prefs.uiLang) || 'Save'}
+        savingLabel={t('app.saving', prefs.uiLang) || 'Saving...'}
         savedLabel={t('app.saved', prefs.uiLang) || 'Saved'}
         onSave={handleSave}
         onCancel={() => setShowProfileModal(false)}

@@ -11,6 +11,8 @@ const guMessages: Record<string, string> = {
   "app.retry": "ફરી પ્રયાસ",
   "app.loading": "રાહ જુઓ...",
   "app.save": "સાચવો",
+  "app.saving": "સાચવી રહ્યું છે...",
+  "app.saved": "સાચવાઈ ગયું",
   "app.close": "બંધ કરો",
 
   "setup.writing_type": "લખાણ પ્રકાર",

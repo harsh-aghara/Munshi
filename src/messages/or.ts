@@ -11,6 +11,8 @@ const orMessages: Record<string, string> = {
   "app.retry": "ପୁନଃ ପ୍ରୟାସ",
   "app.loading": "ଅପେକ୍ଷା କରନ୍ତୁ...",
   "app.save": "ସାଇତନ୍ତୁ",
+  "app.saving": "ସାଇତାଯାଉଛି...",
+  "app.saved": "ସାଇତାଗଲା",
   "app.close": "ବନ୍ଦ କରନ୍ତୁ",
 
   "setup.writing_type": "ଲେଖାର ପ୍ରକାର",

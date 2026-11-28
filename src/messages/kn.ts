@@ -11,6 +11,8 @@ const knMessages: Record<string, string> = {
   "app.retry": "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
   "app.loading": "ಲೋಡ್ ಆಗುತ್ತಿದೆ...",
   "app.save": "ಉಳಿಸು",
+  "app.saving": "ಉಳಿಸಲಾಗುತ್ತಿದೆ...",
+  "app.saved": "ಉಳಿಸಲಾಗಿದೆ",
   "app.close": "ಮುಚ್ಚು",
 
   "setup.writing_type": "ಬರವಣಿಗೆಯ ಪ್ರಕಾರ",

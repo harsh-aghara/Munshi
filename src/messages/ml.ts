@@ -11,6 +11,8 @@ const mlMessages: Record<string, string> = {
   "app.retry": "വീണ്ടും ശ്രമിക്കുക",
   "app.loading": "കാത്തിരിക്കൂ...",
   "app.save": "സംരക്ഷിക്കുക",
+  "app.saving": "സംരക്ഷിക്കുന്നു...",
+  "app.saved": "സംരക്ഷിച്ചു",
   "app.close": "അടയ്ക്കുക",
 
   "setup.writing_type": "എഴുത്ത് തരം",

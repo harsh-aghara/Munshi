@@ -11,6 +11,8 @@ const bnMessages: Record<string, string> = {
   "app.retry": "পুনরায় চেষ্টা",
   "app.loading": "অপেক্ষা করুন...",
   "app.save": "সংরক্ষণ",
+  "app.saving": "সংরক্ষণ হচ্ছে...",
+  "app.saved": "সংরক্ষিত হয়েছে",
   "app.close": "বন্ধ",
 
   "setup.writing_type": "লেখার ধরন",

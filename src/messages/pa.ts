@@ -11,6 +11,8 @@ const paMessages: Record<string, string> = {
   "app.retry": "ਮੁੜ ਕੋਸ਼ਿਸ਼",
   "app.loading": "ਉਡੀਕ ਕਰੋ...",
   "app.save": "ਸੰਭਾਲੋ",
+  "app.saving": "ਸੰਭਾਲਿਆ ਜਾ ਰਿਹਾ ਹੈ...",
+  "app.saved": "ਸੰਭਾਲਿਆ ਗਿਆ",
   "app.close": "ਬੰਦ ਕਰੋ",
 
   "setup.writing_type": "ਲਿਖਤ ਦੀ ਕਿਸਮ",
