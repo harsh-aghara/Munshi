@@ -17,9 +17,26 @@ import { POST as translatePost } from '../src/app/api/translate/route.ts';
 import { POST as ttsPost } from '../src/app/api/tts/route.ts';
 import { GET as visionStatusGet } from '../src/app/api/vision/status/route.ts';
 import { POST as sttPost } from '../src/app/api/stt/route.ts';
+import { GET as casesGet, POST as casesPost } from '../src/app/api/cases/route.ts';
+import {
+  GET as caseDetailGet,
+  PATCH as caseDetailPatch,
+  DELETE as caseDetailDelete,
+} from '../src/app/api/cases/[caseId]/route.ts';
+import { GET as profileGet } from '../src/app/api/me/profile/route.ts';
+import { setSessionResolverForTesting } from '../src/server/middleware.ts';
+import { setCasesRepoForTesting, type CasesRepository } from '../src/server/db/cases.ts';
+import type { CaseDetail, CaseSummary } from '../src/contracts/index.ts';
 import { checkRateLimit, checkDailyLimit } from '../src/server/rate-limit.ts';
 import { estimateTokens } from '../src/server/text-budget.ts';
 import { planWebSearch } from '../src/server/search/planner.ts';
+
+// Default test session resolver reads x-test-user-id (falls back to user_test_default unless x-unauthenticated=1)
+setSessionResolverForTesting(async (req) => {
+  if (req.headers.get('x-unauthenticated') === '1') return null;
+  const userId = req.headers.get('x-test-user-id') || 'user_test_default';
+  return { userId, userEmail: `${userId}@example.com` };
+});
 
 function createRequest(
   url: string,
@@ -70,9 +87,31 @@ test('GET /api/health succeeds without access code', async () => {
   assert.equal(data.service, 'munshi-backend');
 });
 
-// ── 2. Open Access & Middleware Protection ───────────────────────────────────
+// ── 2. Session Auth Protection & Cross-User Isolation ────────────────────────
 
-test('Routes allow open access without requiring an access code', async () => {
+test('Protected routes reject unauthenticated requests with 403 ACCESS_DENIED', async () => {
+  const unauthHeaders = { 'x-unauthenticated': '1' };
+
+  const understandRes = await understandPost(
+    createRequest('http://localhost:3000/api/understand', 'POST', { docTypeId: 'grievance', segments: [], docs: [], inputLang: 'hi-IN' }, unauthHeaders),
+  );
+  assert.equal(understandRes.status, 403);
+  assert.equal((await understandRes.json()).code, 'ACCESS_DENIED');
+
+  const casesRes = await casesGet(createRequest('http://localhost:3000/api/cases', 'GET', undefined, unauthHeaders));
+  assert.equal(casesRes.status, 403);
+  assert.equal((await casesRes.json()).code, 'ACCESS_DENIED');
+
+  const profileRes = await profileGet(createRequest('http://localhost:3000/api/me/profile', 'GET', undefined, unauthHeaders));
+  assert.equal(profileRes.status, 403);
+  assert.equal((await profileRes.json()).code, 'ACCESS_DENIED');
+
+  const visionRes = await visionStatusGet(new Request('http://localhost:3000/api/vision/status?jobId=j1', { headers: unauthHeaders }));
+  assert.equal(visionRes.status, 403);
+  assert.equal((await visionRes.json()).code, 'ACCESS_DENIED');
+});
+
+test('Authenticated requests succeed on protected AI routes', async () => {
   await withMockFetch(
     async () =>
       Response.json({
@@ -105,22 +144,116 @@ test('Routes allow open access without requiring an access code', async () => {
   );
 });
 
-test('Protected routes reject requests when REQUIRE_ACCESS_CODE is explicitly enabled', async () => {
-  process.env.REQUIRE_ACCESS_CODE = 'true';
-  try {
-    const req = createRequest(
-      'http://localhost:3000/api/command',
-      'POST',
-      { text: 'make it firmer', draft: {}, case: {} },
-      { 'x-access-code': 'wrong-code-here' },
-    );
+test('Cross-user isolation: User B cannot read, rename, update, or delete User A cases', async () => {
+  const store = new Map<string, { userId: string; detail: CaseDetail }>();
+  const mockRepo: CasesRepository = {
+    async listCases(userId, query) {
+      const items: CaseSummary[] = [];
+      for (const entry of store.values()) {
+        if (entry.userId !== userId) continue;
+        if (query && !entry.detail.title.toLowerCase().includes(query.toLowerCase())) continue;
+        const { draft: _d, caseState: _cs, ...summary } = entry.detail;
+        items.push(summary);
+      }
+      return items;
+    },
+    async getCaseById(userId, caseId) {
+      const entry = store.get(caseId);
+      return entry && entry.userId === userId ? entry.detail : null;
+    },
+    async createCase(userId, input) {
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const detail: CaseDetail = {
+        id,
+        title: input.title || 'Untitled',
+        isTitleCustom: Boolean(input.title),
+        docType: input.draft.docType,
+        layout: input.draft.layout,
+        lang: input.draft.lang,
+        wordCount: 5,
+        isPinned: Boolean(input.isPinned),
+        createdAt: now,
+        updatedAt: now,
+        draft: { ...input.draft, caseId: id },
+        caseState: input.caseState ?? null,
+      };
+      store.set(id, { userId, detail });
+      return detail;
+    },
+    async updateCase(userId, caseId, input) {
+      const entry = store.get(caseId);
+      if (!entry || entry.userId !== userId) return null;
+      const next: CaseDetail = {
+        ...entry.detail,
+        title: input.title ? input.title : entry.detail.title,
+        isTitleCustom: input.title ? true : entry.detail.isTitleCustom,
+        isPinned: input.isPinned ?? entry.detail.isPinned,
+        draft: input.draft ? { ...input.draft, caseId } : entry.detail.draft,
+        updatedAt: new Date().toISOString(),
+      };
+      store.set(caseId, { userId, detail: next });
+      return next;
+    },
+    async deleteCase(userId, caseId) {
+      const entry = store.get(caseId);
+      if (!entry || entry.userId !== userId) return false;
+      store.delete(caseId);
+      return true;
+    },
+  };
 
-    const res = await commandPost(req);
-    assert.equal(res.status, 403);
-    const data = await res.json();
-    assert.equal(data.code, 'ACCESS_DENIED');
+  setCasesRepoForTesting(mockRepo);
+  try {
+    const userA = { 'x-test-user-id': 'user_A' };
+    const userB = { 'x-test-user-id': 'user_B' };
+
+    // User A creates a private case
+    const createRes = await casesPost(
+      createRequest(
+        'http://localhost:3000/api/cases',
+        'POST',
+        {
+          title: 'Private RTI Filing',
+          draft: {
+            caseId: 'temp',
+            version: 1,
+            lang: 'en-IN',
+            docType: 'rti',
+            layout: 'letter',
+            tone: { id: 'formal' },
+            blocks: [{ id: 'b1', role: 'body', text: 'Confidential fact', evidenceIds: [], grounding: 'verified' }],
+          },
+        },
+        userA,
+      ),
+    );
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as CaseDetail;
+
+    // User B lists cases -> empty
+    const listBRes = await casesGet(createRequest('http://localhost:3000/api/cases', 'GET', undefined, userB));
+    assert.equal(listBRes.status, 200);
+    assert.equal((await listBRes.json()).cases.length, 0);
+
+    // User B tries GET / PATCH / DELETE on User A's case -> 404
+    const getB = await caseDetailGet(createRequest(`http://localhost:3000/api/cases/${created.id}`, 'GET', undefined, userB));
+    assert.equal(getB.status, 404);
+
+    const patchB = await caseDetailPatch(
+      createRequest(`http://localhost:3000/api/cases/${created.id}`, 'PATCH', { title: 'Hacked' }, userB),
+    );
+    assert.equal(patchB.status, 404);
+
+    const delB = await caseDetailDelete(createRequest(`http://localhost:3000/api/cases/${created.id}`, 'DELETE', undefined, userB));
+    assert.equal(delB.status, 404);
+
+    // User A still owns untouched case
+    const getA = await caseDetailGet(createRequest(`http://localhost:3000/api/cases/${created.id}`, 'GET', undefined, userA));
+    assert.equal(getA.status, 200);
+    assert.equal((await getA.json()).title, 'Private RTI Filing');
   } finally {
-    delete process.env.REQUIRE_ACCESS_CODE;
+    setCasesRepoForTesting(null);
   }
 });
 
