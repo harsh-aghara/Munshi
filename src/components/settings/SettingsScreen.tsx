@@ -12,7 +12,6 @@ import {
   Moon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { HeaderControls } from '@/components/common/HeaderControls';
 
@@ -55,28 +54,15 @@ export const SettingsScreen: React.FC = () => {
   const {
     prefs,
     setPrefs,
-    accessCode,
-    setAccessCode,
     theme,
     setTheme,
     editorViewMode,
     setEditorViewMode,
     setShowShortcutsModal,
-    userProfile,
-    setShowProfileModal,
     resetNewCase,
   } = useMunshiStore();
 
-  const [codeInputValue, setCodeInputValue] = useState(accessCode || '');
-  const [codeSaved, setCodeSaved] = useState(false);
   const [dataCleared, setDataCleared] = useState(false);
-
-  const handleSaveAccessCode = (e: React.FormEvent) => {
-    e.preventDefault();
-    setAccessCode(codeInputValue.trim());
-    setCodeSaved(true);
-    setTimeout(() => setCodeSaved(false), 2000);
-  };
 
   const handleClearData = () => {
     const confirmed = window.confirm(t('settings.clear_confirm', prefs.uiLang));
@@ -289,49 +275,8 @@ export const SettingsScreen: React.FC = () => {
           </SettingsRow>
         </SettingsGroup>
 
-        {/* 3. Profile, Access & Storage */}
-        <SettingsGroup title="Profile, Access & Storage">
-          <SettingsRow
-            title={t('settings.profile_title', prefs.uiLang)}
-            description={
-              userProfile.fullName ? (
-                <span>
-                  <strong className="text-munshi-foreground">{userProfile.fullName}</strong>
-                  {userProfile.designation ? ` · ${userProfile.designation}` : ''}
-                </span>
-              ) : (
-                t('settings.profile_desc', prefs.uiLang)
-              )
-            }
-          >
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setShowProfileModal(true)}
-              className="w-full justify-center rounded-lg py-1.5 text-xs"
-            >
-              {t('settings.profile_edit', prefs.uiLang)}
-            </Button>
-          </SettingsRow>
-
-          <SettingsRow
-            title={t('settings.access_code', prefs.uiLang)}
-            description={t('settings.access_code_desc', prefs.uiLang)}
-          >
-            <form onSubmit={handleSaveAccessCode} className="flex gap-1.5 w-full">
-              <Input
-                type="password"
-                placeholder={t('settings.access_code_placeholder', prefs.uiLang)}
-                value={codeInputValue}
-                onChange={(e) => setCodeInputValue(e.target.value)}
-                className="text-xs py-1.5 rounded-lg min-w-0"
-              />
-              <Button variant="primary" size="sm" type="submit" className="shrink-0 rounded-lg px-3 text-xs">
-                {codeSaved ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : t('settings.access_code_save', prefs.uiLang)}
-              </Button>
-            </form>
-          </SettingsRow>
-
+        {/* 3. Workspace Storage */}
+        <SettingsGroup title="Workspace Storage">
           <SettingsRow
             title={t('settings.clear_data', prefs.uiLang)}
             description={t('settings.clear_data_desc', prefs.uiLang)}
