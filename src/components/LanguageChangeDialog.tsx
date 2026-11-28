@@ -2,18 +2,22 @@
 
 import React from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { MunshiApiClient } from '@/lib/api-client';
 import { getLanguageByCode } from '@/config/languages';
 import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import {
   Languages,
-  Sparkles,
+  PenLine,
   Repeat,
   X,
-  Loader2,
-  FileCheck,
 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
+import {
+  isAbortError,
+  runDraftStreamWithActivity,
+  runTranslateStreamWithActivity,
+} from '@/lib/draft-stream-activity';
 
 export const LanguageChangeDialog: React.FC = () => {
   const {
@@ -24,7 +28,8 @@ export const LanguageChangeDialog: React.FC = () => {
     caseState,
     prefs,
     setPrefs,
-    setLoading,
+    setEditorActivity,
+    notifySuccess,
     setError,
   } = useMunshiStore();
 
@@ -33,80 +38,110 @@ export const LanguageChangeDialog: React.FC = () => {
   const { targetLang } = showLangChangeDialog;
   const targetLangDef = getLanguageByCode(targetLang);
   const targetLangLabel = targetLangDef ? targetLangDef.label : targetLang;
+  const targetLangNative = targetLangDef ? targetLangDef.nativeLabel : targetLang;
 
   const docTypeDef = getDocTypeById(draft.docType);
   const isCreative = docTypeDef?.grounding === 'creative';
 
-  // Option 1: Translate this draft (POST /api/translate)
+  // Option 1: Translate this draft (POST /api/translate with live block streaming)
   const handleTranslate = async () => {
     setShowLangChangeDialog(null);
-    try {
-      setLoading(true, `Translating document to ${targetLangLabel}...`);
-      setError(null);
+    const controller = new AbortController();
+    const snapshot = draft;
 
-      const translated = await MunshiApiClient.translateDraft(draft, targetLang);
+    try {
+      setError(null);
+      const { draft: translated, aborted } = await runTranslateStreamWithActivity({
+        currentDraft: snapshot,
+        targetLang,
+        initialText: `Translating to ${targetLangNative}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      if (aborted || !translated) {
+        setEditorActivity(null);
+        return;
+      }
+
       setDraft(translated, true);
       setPrefs({ letterLang: targetLang });
-    } catch (err: any) {
-      setError(err);
-    } finally {
-      setLoading(false);
+      notifySuccess(`Translated to ${targetLangNative} · v${translated.version}`);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any, handleTranslate);
+      }
     }
   };
 
-  // Option 2: Rewrite in this language (POST /api/draft with mode: 'rewrite')
+  // Option 2: Rewrite in this language (POST /api/draft with mode: 'rewrite' & live streaming)
   const handleRewrite = async () => {
     if (!caseState) return;
     setShowLangChangeDialog(null);
+    const controller = new AbortController();
+    const snapshot = draft;
 
     try {
-      setLoading(true, `Rewriting document in ${targetLangLabel}...`);
       setError(null);
-
-      const newDraft = await MunshiApiClient.streamDraft(
-        {
+      const { draft: newDraft, aborted } = await runDraftStreamWithActivity({
+        payload: {
           case: caseState,
           letterLang: targetLang,
           tone: prefs.tone || { id: 'formal' },
           params: caseState.params,
           today: new Date().toISOString().split('T')[0],
           mode: 'rewrite',
-          currentDraft: draft,
+          currentDraft: snapshot,
         },
-        () => {}
-      );
+        snapshotDraft: snapshot,
+        initialOrbState: 'solving',
+        initialText: `Rewriting in ${targetLangNative}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      if (aborted || !newDraft) {
+        setEditorActivity(null);
+        return;
+      }
 
       setDraft(newDraft, true);
       setPrefs({ letterLang: targetLang });
-    } catch (err: any) {
-      setError(err);
-    } finally {
-      setLoading(false);
+      notifySuccess(`Rewritten in ${targetLangNative} · v${newDraft.version}`);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any, handleRewrite);
+      }
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop">
-      <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-munshi-200 animate-in fade-in zoom-in-95">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-100 text-munshi-700">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 modal-backdrop animate-in fade-in duration-150 select-none">
+      <div className="w-full max-w-md rounded-2xl bg-munshi-surface p-6 shadow-modal border border-munshi-border animate-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between pb-3 border-b border-munshi-border">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-munshi-accent-soft text-munshi-accent-strong">
               <Languages className="h-5 w-5" />
             </span>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-semibold text-munshi-foreground">
               {t('lang_change.title', prefs.uiLang)}
             </h3>
           </div>
-          <button
-            type="button"
+          <IconButton
+            label="Close"
+            size="sm"
+            variant="ghost"
             onClick={() => setShowLangChangeDialog(null)}
-            className="rounded-lg p-1 text-slate-400 hover:text-slate-700"
           >
-            <X className="h-5 w-5" />
-          </button>
+            <X className="h-4 w-4" />
+          </IconButton>
         </div>
 
-        <p className="mt-3 text-xs text-slate-600">
+        <p className="mt-3 text-xs text-munshi-muted leading-relaxed">
           {t('lang_change.prompt', prefs.uiLang, { lang: targetLangLabel })}
         </p>
 
@@ -115,16 +150,16 @@ export const LanguageChangeDialog: React.FC = () => {
           <button
             type="button"
             onClick={handleTranslate}
-            className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-soft hover:border-munshi-500 hover:bg-munshi-50/50 active:scale-[0.99] transition-all"
+            className="flex w-full items-start gap-3 rounded-xl border border-munshi-border bg-munshi-surface p-3.5 text-left shadow-2xs hover:border-munshi-accent hover:bg-munshi-surface-subtle active:scale-[0.99] transition-all cursor-pointer"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 mt-0.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-munshi-surface-subtle text-munshi-foreground mt-0.5">
               <Repeat className="h-4 w-4" />
             </span>
             <div>
-              <div className="text-xs font-bold text-slate-900">
+              <div className="text-xs font-semibold text-munshi-foreground">
                 {t('lang_change.translate', prefs.uiLang)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-munshi-muted mt-0.5">
                 {t('lang_change.translate_desc', prefs.uiLang)}
               </div>
             </div>
@@ -134,39 +169,39 @@ export const LanguageChangeDialog: React.FC = () => {
           <button
             type="button"
             onClick={handleRewrite}
-            className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left shadow-soft active:scale-[0.99] transition-all ${
+            className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left shadow-2xs active:scale-[0.99] transition-all cursor-pointer ${
               isCreative
-                ? 'border-munshi-500 bg-munshi-50 ring-2 ring-munshi-500/20'
-                : 'border-slate-200 bg-white hover:border-munshi-500 hover:bg-munshi-50/50'
+                ? 'border-munshi-accent bg-munshi-accent-soft ring-1 ring-munshi-accent'
+                : 'border-munshi-border bg-munshi-surface hover:border-munshi-accent hover:bg-munshi-surface-subtle'
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-munshi-100 text-munshi-700 mt-0.5">
-              <Sparkles className="h-4 w-4" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-munshi-accent-soft text-munshi-accent-strong mt-0.5">
+              <PenLine className="h-4 w-4" />
             </span>
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-munshi-foreground">
                 <span>{t('lang_change.rewrite', prefs.uiLang)}</span>
                 {isCreative && (
-                  <span className="rounded bg-munshi-200/80 px-1.5 py-0.2 text-[9px] font-semibold text-munshi-900">
+                  <span className="rounded bg-munshi-accent-soft px-1.5 py-0.5 text-[9px] font-semibold text-munshi-accent-strong">
                     Recommended for creative
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-munshi-muted mt-0.5">
                 {t('lang_change.rewrite_desc', prefs.uiLang)}
               </div>
             </div>
           </button>
         </div>
 
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
+        <div className="mt-5 flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setShowLangChangeDialog(null)}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800"
           >
             {t('app.cancel', prefs.uiLang)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

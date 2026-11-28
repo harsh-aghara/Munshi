@@ -238,3 +238,21 @@ export function getTTSLanguages(): LanguageDef[] {
   return languages.filter((l) => l.tts);
 }
 
+/**
+ * Detects predominant script/language of a text based on Unicode character blocks.
+ */
+export function detectScriptLanguage(text: string): string | null {
+  if (!text) return null;
+  if (/[\u0A80-\u0AFF]/.test(text)) return 'gu-IN'; // Gujarati
+  if (/[\u0900-\u097F]/.test(text)) return 'hi-IN'; // Devanagari (Hindi/Marathi)
+  if (/[\u0980-\u09FF]/.test(text)) return 'bn-IN'; // Bengali
+  if (/[\u0A00-\u0A7F]/.test(text)) return 'pa-IN'; // Gurmukhi (Punjabi)
+  if (/[\u0B00-\u0B7F]/.test(text)) return 'od-IN'; // Odia
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN'; // Tamil
+  if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN'; // Telugu
+  if (/[\u0C80-\u0CFF]/.test(text)) return 'kn-IN'; // Kannada
+  if (/[\u0D00-\u0D7F]/.test(text)) return 'ml-IN'; // Malayalam
+  if (/[a-zA-Z]/.test(text)) return 'en-IN'; // Latin / English
+  return null;
+}
+

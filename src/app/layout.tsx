@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Munshi (मुंशी) — Multilingual Writing Assistant',
+  title: 'Munshi (मुंशी) · Multilingual Writing Studio',
   description:
     'Boliye, dikhaiye, likhiye. Speak it, show it, write it. Real writing assistant for official letters, emails, grievances, and creative writing.',
 };
@@ -14,7 +14,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-munshi-500 selection:text-white">
+      <body className="min-h-screen bg-[#F7F6F2] text-[#25231F] antialiased selection:bg-[#B66B45] selection:text-white">
         {children}
       </body>
     </html>

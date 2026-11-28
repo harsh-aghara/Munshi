@@ -39,6 +39,9 @@ type CommandLlmOutput = z.infer<typeof CommandLlmOutputSchema>;
 
 export async function routeCommand(
   request: CommandRequest,
+  options?: {
+    signal?: AbortSignal;
+  },
 ): Promise<CommandResult> {
   const { text, draft, case: caseState } = request;
 
@@ -91,6 +94,7 @@ Return ONLY valid JSON matching the schema.`;
       ],
       schema: CommandLlmOutputSchema,
       temperature: 0.1,
+      signal: options?.signal,
     });
 
     switch (output.intent) {

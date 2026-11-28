@@ -259,6 +259,11 @@ export type ApiError = z.infer<typeof ApiErrorSchema>;
 // ── Draft stream frames ────────────────────────────────────────────────────
 
 export const DraftEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("stage"),
+    stage: z.enum(["planning", "drafting", "verifying"]),
+    role: BlockRoleSchema.optional(),
+  }),
   z.object({ type: z.literal("block"), block: DraftBlockSchema }),
   z.object({
     type: z.literal("done"),

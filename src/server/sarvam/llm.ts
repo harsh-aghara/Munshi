@@ -31,9 +31,166 @@ export interface CallLlmOptions<T> {
   maxTokens?: number;
   model?: string;
   signal?: AbortSignal;
+  onPlanning?: () => void;
+  onContentDelta?: (delta: string, fullContent: string) => void;
 }
 
+const SARVAM_BASE_URL = 'https://api.sarvam.ai';
 const DEFAULT_MODEL = process.env.SARVAM_MODEL || 'sarvam-105b-conversations';
+
+async function makeStreamingChatRequest(options: {
+  model: string;
+  messages: ChatMessage[];
+  temperature: number;
+  maxTokens: number;
+  signal?: AbortSignal;
+  onPlanning?: () => void;
+  onContentDelta?: (delta: string, fullContent: string) => void;
+}): Promise<string> {
+  const apiKey = process.env.SARVAM_API_KEY;
+  if (!apiKey) {
+    throw new AppError(
+      'INTERNAL',
+      'Missing SARVAM_API_KEY environment variable.',
+    );
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
+  const onExternalAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      clearTimeout(timeoutId);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    options.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${SARVAM_BASE_URL}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-subscription-key': apiKey,
+      },
+      body: JSON.stringify({
+        model: options.model,
+        messages: options.messages,
+        temperature: options.temperature,
+        max_tokens: options.maxTokens,
+        stream: true,
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      let errorMsg = `Sarvam API returned HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        errorMsg = errJson?.message || errJson?.error?.message || errJson?.error || errorMsg;
+      } catch {
+        // ignore parse failure
+      }
+      if (res.status === 429) {
+        throw new AppError('RATE_LIMITED', `Upstream rate limit reached: ${errorMsg}`);
+      }
+      throw new AppError('UPSTREAM_ERROR', `Sarvam error (${res.status}): ${errorMsg}`);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json') || !res.body) {
+      const json = (await res.json()) as SarvamChatCompletionResponse & {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = json.choices?.[0]?.message?.content || '';
+      if (content && options.onContentDelta) {
+        options.onContentDelta(content, content);
+      }
+      if (!content.trim()) {
+        throw new AppError('LLM_INVALID_OUTPUT', 'Sarvam LLM returned empty response choices.');
+      }
+      return content;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullContent = '';
+    let notifiedPlanning = false;
+
+    try {
+      while (true) {
+        if (options.signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith(':')) continue;
+          const payload = line.startsWith('data:') ? line.slice(5).trim() : line;
+          if (!payload || payload === '[DONE]') continue;
+
+          try {
+            const parsed = JSON.parse(payload) as {
+              choices?: Array<{
+                delta?: {
+                  content?: string;
+                  reasoning_content?: string;
+                  reasoning?: string;
+                };
+              }>;
+            };
+            const delta = parsed.choices?.[0]?.delta;
+            if (!delta) continue;
+
+            if ((delta.reasoning_content || delta.reasoning) && !notifiedPlanning) {
+              notifiedPlanning = true;
+              options.onPlanning?.();
+            }
+
+            if (typeof delta.content === 'string' && delta.content.length > 0) {
+              fullContent += delta.content;
+              options.onContentDelta?.(delta.content, fullContent);
+            }
+          } catch {
+            // Skip malformed partial SSE lines
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (!fullContent.trim()) {
+      throw new AppError('LLM_INVALID_OUTPUT', 'Sarvam LLM returned empty response choices.');
+    }
+
+    return fullContent;
+  } catch (err: unknown) {
+    clearTimeout(timeoutId);
+    if (options.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (err instanceof AppError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new AppError('UPSTREAM_TIMEOUT', 'Sarvam API streaming request timed out');
+    }
+    throw new AppError(
+      'UPSTREAM_ERROR',
+      `Network error communicating with Sarvam: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
 
 /**
  * Extracts and parses JSON from text that might include markdown code fences (```json ... ```).
@@ -59,12 +216,26 @@ export async function callSarvamLlm<T = string>(
     maxTokens = 2048,
     model = DEFAULT_MODEL,
     signal,
+    onPlanning,
+    onContentDelta,
   } = options;
 
   const effectiveMaxTokens =
     model === 'sarvam-105b' ? Math.max(maxTokens, 4096) : maxTokens;
 
-  async function makeRequest(msgs: ChatMessage[]): Promise<string> {
+  async function makeRequest(msgs: ChatMessage[], streamCallbacks = false): Promise<string> {
+    if (streamCallbacks && (onPlanning || onContentDelta)) {
+      return makeStreamingChatRequest({
+        model,
+        messages: msgs,
+        temperature,
+        maxTokens: effectiveMaxTokens,
+        signal,
+        onPlanning,
+        onContentDelta,
+      });
+    }
+
     const res = await sarvamFetch<SarvamChatCompletionResponse>(
       '/v1/chat/completions',
       {
@@ -99,8 +270,8 @@ export async function callSarvamLlm<T = string>(
     return content;
   }
 
-  // First attempt
-  const firstResponse = await makeRequest(messages);
+  // First attempt (with live streaming when callbacks are provided)
+  const firstResponse = await makeRequest(messages, true);
 
   if (!schema) {
     return firstResponse as unknown as T;

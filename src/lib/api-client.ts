@@ -220,6 +220,59 @@ export class MunshiApiClient {
     return this.handleResponse<CaseState>(res);
   }
 
+  private static async readNdjsonStream<T>(
+    res: Response,
+    onChunk: (chunk: T) => void,
+  ): Promise<void> {
+    if (!res.body) {
+      throw {
+        code: 'INTERNAL',
+        message: 'No readable stream available in response',
+        retryable: true,
+        requestId: '',
+      };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+
+          const jsonStr = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
+          try {
+            onChunk(JSON.parse(jsonStr) as T);
+          } catch (parseErr) {
+            console.error('Error parsing stream chunk:', parseErr, trimmed);
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        const trimmed = buffer.trim();
+        const jsonStr = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
+        try {
+          onChunk(JSON.parse(jsonStr) as T);
+        } catch {
+          // ignore trailing incomplete frame
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
   // POST /api/draft (Stream readable)
   public static async streamDraft(
     payload: {
@@ -252,54 +305,15 @@ export class MunshiApiClient {
       await this.handleResponse(res);
     }
 
-    if (!res.body) {
-      throw {
-        code: 'INTERNAL',
-        message: 'No readable stream available in draft response',
-        retryable: true,
-        requestId: '',
-      };
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let finalDraft: Draft | null = null;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-
-          let jsonStr = trimmed;
-          if (trimmed.startsWith('data:')) {
-            jsonStr = trimmed.slice(5).trim();
-          }
-
-          try {
-            const event = JSON.parse(jsonStr) as DraftEvent;
-            onEvent(event);
-            if (event.type === 'done') {
-              finalDraft = event.draft;
-            } else if (event.type === 'error') {
-              throw event.error;
-            }
-          } catch (parseErr) {
-            console.error('Error parsing draft stream chunk:', parseErr, trimmed);
-          }
-        }
+    await this.readNdjsonStream<DraftEvent>(res, (event) => {
+      onEvent(event);
+      if (event.type === 'done') {
+        finalDraft = event.draft;
+      } else if (event.type === 'error') {
+        throw event.error;
       }
-    } finally {
-      reader.releaseLock();
-    }
+    });
 
     if (!finalDraft) {
       throw {
@@ -367,9 +381,13 @@ export class MunshiApiClient {
   public static async translateDraft(
     draft: Draft,
     targetLang: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onEvent?: (event: DraftEvent) => void
   ): Promise<Draft> {
-    const headers = this.getHeaders({ 'Content-Type': 'application/json' });
+    const headers = this.getHeaders({
+      'Content-Type': 'application/json',
+      ...(onEvent ? { Accept: 'application/x-ndjson, application/json' } : {}),
+    });
     const res = await fetch('/api/translate', {
       method: 'POST',
       headers,
@@ -377,7 +395,33 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<Draft>(res);
+    if (!res.ok) {
+      await this.handleResponse(res);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (onEvent && contentType.includes('application/x-ndjson')) {
+      let translatedDraft: Draft | null = null;
+      await this.readNdjsonStream<DraftEvent>(res, (event) => {
+        onEvent(event);
+        if (event.type === 'done') {
+          translatedDraft = event.draft;
+        } else if (event.type === 'error') {
+          throw event.error;
+        }
+      });
+      if (!translatedDraft) {
+        throw {
+          code: 'INTERNAL',
+          message: 'Translation stream completed without draft output',
+          retryable: true,
+          requestId: '',
+        };
+      }
+      return translatedDraft;
+    }
+
+    return res.json() as Promise<Draft>;
   }
 
   // POST /api/tts

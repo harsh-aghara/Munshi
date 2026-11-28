@@ -1,4 +1,4 @@
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -32,8 +32,8 @@ export async function resolve(specifier, context, nextResolve) {
 
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     const parentURL = context.parentURL;
-    if (parentURL && parentURL.startsWith('file://')) {
-      const parentDir = path.dirname(new URL(parentURL).pathname);
+    if (parentURL && parentURL.startsWith('file:')) {
+      const parentDir = path.dirname(fileURLToPath(parentURL));
       const fullPath = path.resolve(parentDir, specifier);
       resolvedPath = resolveExtension(fullPath);
       if (resolvedPath !== fullPath) {

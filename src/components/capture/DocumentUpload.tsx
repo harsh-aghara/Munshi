@@ -113,12 +113,26 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
     const filesArray = Array.from(fileList);
 
     for (const rawFile of filesArray) {
-      // Validate file extension / type
-      const validTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
-      if (!validTypes.includes(rawFile.type)) {
+      // Validate file extension / type and size
+      const validTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+      const validExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
+      const fileName = rawFile.name.toLowerCase();
+      const hasValidExt = validExts.some((ext) => fileName.endsWith(ext));
+      if (!validTypes.includes(rawFile.type) && !hasValidExt) {
         setError({
           code: 'FILE_UNSUPPORTED',
-          message: `${rawFile.name}: Unsupported format. Please upload PDF, PNG or JPG.`,
+          message: `${rawFile.name}: Unsupported format. Please upload PDF, PNG, JPG, or WebP.`,
+          retryable: false,
+          requestId: '',
+        });
+        continue;
+      }
+
+      if (rawFile.size > 15 * 1024 * 1024) {
+        const sizeMb = (rawFile.size / (1024 * 1024)).toFixed(1);
+        setError({
+          code: 'FILE_TOO_LARGE',
+          message: `${rawFile.name}: File is too large (${sizeMb} MB). Maximum size is 15 MB.`,
           retryable: false,
           requestId: '',
         });
