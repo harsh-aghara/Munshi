@@ -20,7 +20,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import type { CommandResult } from '@/contracts';
+import type { CaseState, CommandResult, ToneChoice } from '@/contracts';
 
 export const FloatingCorrectionBar: React.FC = () => {
   const {
@@ -205,44 +205,66 @@ export const FloatingCorrectionBar: React.FC = () => {
 
       if (controller.signal.aborted) return;
 
+      const applyRefinementDraft = async (params: {
+        targetCase: CaseState;
+        tone: ToneChoice;
+        initialText: string;
+        feedbackText: string;
+        successLabel: string;
+        instruction?: string;
+        toneChange?: ToneChoice;
+      }) => {
+        const targetLang =
+          prefs.letterLang === 'same'
+            ? params.targetCase.inputLang || 'en-IN'
+            : prefs.letterLang;
+
+        const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
+          payload: {
+            case: params.targetCase,
+            letterLang: targetLang,
+            tone: params.tone,
+            params: params.targetCase.params || {},
+            today: new Date().toISOString().split('T')[0],
+            instruction: params.instruction,
+            toneChange: params.toneChange,
+            currentDraft: snapshotDraft,
+          },
+          snapshotDraft,
+          initialOrbState: 'solving',
+          initialText: params.initialText,
+          controller,
+          setDraft,
+          setEditorActivity,
+        });
+
+        if (aborted || !updatedDraft) {
+          setEditorActivity(null);
+          return false;
+        }
+
+        setDraft(updatedDraft, true);
+        setFeedback(params.feedbackText);
+        notifySuccess(`${params.successLabel} · v${updatedDraft.version}`);
+        return true;
+      };
+
       switch (result.intent) {
         case 'EDIT': {
           if (!caseState) break;
-          const targetLang =
-            prefs.letterLang === 'same'
-              ? caseState.inputLang || 'en-IN'
-              : prefs.letterLang;
           const shortInstr =
             result.instruction.length > 36
               ? `${result.instruction.slice(0, 33)}...`
               : result.instruction;
-
-          const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
-            payload: {
-              case: caseState,
-              letterLang: targetLang,
-              tone: prefs.tone || { id: 'formal' },
-              params: caseState.params || {},
-              today: new Date().toISOString().split('T')[0],
-              instruction: result.instruction,
-              currentDraft: snapshotDraft,
-            },
-            snapshotDraft,
-            initialOrbState: 'solving',
+          const ok = await applyRefinementDraft({
+            targetCase: caseState,
+            tone: prefs.tone || { id: 'formal' },
             initialText: `Planning edit: "${shortInstr}"`,
-            controller,
-            setDraft,
-            setEditorActivity,
+            feedbackText: result.instruction,
+            successLabel: 'Applied edit',
+            instruction: result.instruction,
           });
-
-          if (aborted || !updatedDraft) {
-            setEditorActivity(null);
-            return;
-          }
-
-          setDraft(updatedDraft, true);
-          setFeedback(result.instruction);
-          notifySuccess(`Applied edit · v${updatedDraft.version}`);
+          if (!ok) return;
           break;
         }
 
@@ -275,37 +297,15 @@ export const FloatingCorrectionBar: React.FC = () => {
           if (!caseState) break;
           setPrefs({ tone: result.tone });
           const toneName = 'id' in result.tone ? result.tone.id : result.tone.custom;
-          const targetLang =
-            prefs.letterLang === 'same'
-              ? caseState.inputLang || 'en-IN'
-              : prefs.letterLang;
-
-          const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
-            payload: {
-              case: caseState,
-              letterLang: targetLang,
-              tone: result.tone,
-              params: caseState.params || {},
-              today: new Date().toISOString().split('T')[0],
-              toneChange: result.tone,
-              currentDraft: snapshotDraft,
-            },
-            snapshotDraft,
-            initialOrbState: 'solving',
+          const ok = await applyRefinementDraft({
+            targetCase: caseState,
+            tone: result.tone,
+            toneChange: result.tone,
             initialText: `Adjusting tone to ${toneName}...`,
-            controller,
-            setDraft,
-            setEditorActivity,
+            feedbackText: `Tone set to ${toneName}`,
+            successLabel: `Applied ${toneName} tone`,
           });
-
-          if (aborted || !updatedDraft) {
-            setEditorActivity(null);
-            return;
-          }
-
-          setDraft(updatedDraft, true);
-          setFeedback(`Tone set to ${toneName}`);
-          notifySuccess(`Applied ${toneName} tone · v${updatedDraft.version}`);
+          if (!ok) return;
           break;
         }
 
@@ -313,36 +313,14 @@ export const FloatingCorrectionBar: React.FC = () => {
           if (!caseState) break;
           const nextCase = { ...caseState, docType: result.docType };
           setCaseState(nextCase);
-          const targetLang =
-            prefs.letterLang === 'same'
-              ? nextCase.inputLang || 'en-IN'
-              : prefs.letterLang;
-
-          const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
-            payload: {
-              case: nextCase,
-              letterLang: targetLang,
-              tone: prefs.tone || { id: 'formal' },
-              params: nextCase.params || {},
-              today: new Date().toISOString().split('T')[0],
-              currentDraft: snapshotDraft,
-            },
-            snapshotDraft,
-            initialOrbState: 'solving',
+          const ok = await applyRefinementDraft({
+            targetCase: nextCase,
+            tone: prefs.tone || { id: 'formal' },
             initialText: `Reformatting as ${result.docType}...`,
-            controller,
-            setDraft,
-            setEditorActivity,
+            feedbackText: `Switched to ${result.docType}`,
+            successLabel: result.docType,
           });
-
-          if (aborted || !updatedDraft) {
-            setEditorActivity(null);
-            return;
-          }
-
-          setDraft(updatedDraft, true);
-          setFeedback(`Switched to ${result.docType}`);
-          notifySuccess(`${result.docType} · v${updatedDraft.version}`);
+          if (!ok) return;
           break;
         }
 
@@ -350,37 +328,15 @@ export const FloatingCorrectionBar: React.FC = () => {
           if (!caseState) break;
           const nextCase = { ...caseState, recipientHint: result.hint };
           setCaseState(nextCase);
-          const targetLang =
-            prefs.letterLang === 'same'
-              ? nextCase.inputLang || 'en-IN'
-              : prefs.letterLang;
-
-          const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
-            payload: {
-              case: nextCase,
-              letterLang: targetLang,
-              tone: prefs.tone || { id: 'formal' },
-              params: nextCase.params || {},
-              today: new Date().toISOString().split('T')[0],
-              instruction: `Address the document to ${result.hint.org}${result.hint.location ? `, ${result.hint.location}` : ''}`,
-              currentDraft: snapshotDraft,
-            },
-            snapshotDraft,
-            initialOrbState: 'solving',
+          const ok = await applyRefinementDraft({
+            targetCase: nextCase,
+            tone: prefs.tone || { id: 'formal' },
             initialText: `Addressing to ${result.hint.org}...`,
-            controller,
-            setDraft,
-            setEditorActivity,
+            feedbackText: `Addressed to ${result.hint.org}`,
+            successLabel: result.hint.org,
+            instruction: `Address the document to ${result.hint.org}${result.hint.location ? `, ${result.hint.location}` : ''}`,
           });
-
-          if (aborted || !updatedDraft) {
-            setEditorActivity(null);
-            return;
-          }
-
-          setDraft(updatedDraft, true);
-          setFeedback(`Addressed to ${result.hint.org}`);
-          notifySuccess(`${result.hint.org} · v${updatedDraft.version}`);
+          if (!ok) return;
           break;
         }
 
@@ -414,39 +370,17 @@ export const FloatingCorrectionBar: React.FC = () => {
         case 'UNKNOWN':
         default: {
           if (!caseState) break;
-          const targetLang =
-            prefs.letterLang === 'same'
-              ? caseState.inputLang || 'en-IN'
-              : prefs.letterLang;
           const shortPrompt =
             trimmed.length > 36 ? `${trimmed.slice(0, 33)}...` : trimmed;
-
-          const { draft: updatedDraft, aborted } = await runDraftStreamWithActivity({
-            payload: {
-              case: caseState,
-              letterLang: targetLang,
-              tone: prefs.tone || { id: 'formal' },
-              params: caseState.params || {},
-              today: new Date().toISOString().split('T')[0],
-              instruction: trimmed,
-              currentDraft: snapshotDraft,
-            },
-            snapshotDraft,
-            initialOrbState: 'solving',
+          const ok = await applyRefinementDraft({
+            targetCase: caseState,
+            tone: prefs.tone || { id: 'formal' },
             initialText: `Applying "${shortPrompt}"...`,
-            controller,
-            setDraft,
-            setEditorActivity,
+            feedbackText: trimmed,
+            successLabel: 'Applied edit',
+            instruction: trimmed,
           });
-
-          if (aborted || !updatedDraft) {
-            setEditorActivity(null);
-            return;
-          }
-
-          setDraft(updatedDraft, true);
-          setFeedback(trimmed);
-          notifySuccess(`Applied edit · v${updatedDraft.version}`);
+          if (!ok) return;
           break;
         }
       }
