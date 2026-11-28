@@ -1,0 +1,20 @@
+name: Feature request
+description: Share an idea or improvement for Munshi
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea?
+      placeholder: Short description of what you'd like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it help?
+      placeholder: How does this improve writing, drafting, or usability?
+    validations:
+      required: false
