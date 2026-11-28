@@ -8,7 +8,7 @@ import { AppError, errorResponse } from './errors';
 import { log } from './logger';
 import { checkRateLimit } from './rate-limit';
 
-function getRequestId(req: Request): string {
+export function resolveRequestId(req: Request): string {
   return req.headers.get('x-request-id') || crypto.randomUUID();
 }
 
@@ -25,6 +25,15 @@ function constantTimeCompare(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
   return timingSafeEqual(bufA, bufB);
+}
+
+export function assertAccessCode(req: Request): void {
+  if (process.env.REQUIRE_ACCESS_CODE === 'true' && process.env.ACCESS_CODE) {
+    const provided = req.headers.get('x-access-code') || '';
+    if (!constantTimeCompare(provided, process.env.ACCESS_CODE)) {
+      throw new AppError('ACCESS_DENIED', 'Invalid or missing access code.');
+    }
+  }
 }
 
 export interface ApiContext {
@@ -49,18 +58,12 @@ export function apiHandler<T>(options: {
 }) {
   return async (req: Request): Promise<Response> => {
     const startTime = Date.now();
-    const requestId = getRequestId(req);
+    const requestId = resolveRequestId(req);
     const ip = getClientIp(req);
     const route = new URL(req.url).pathname;
 
     try {
-      // 1. Access code check (Disabled by default to allow open access for all users)
-      if (process.env.REQUIRE_ACCESS_CODE === 'true' && process.env.ACCESS_CODE) {
-        const provided = req.headers.get('x-access-code') || '';
-        if (!constantTimeCompare(provided, process.env.ACCESS_CODE)) {
-          throw new AppError('ACCESS_DENIED', 'Invalid or missing access code.');
-        }
-      }
+      assertAccessCode(req);
 
       // 2. Rate limit
       const allowed = await checkRateLimit(ip);

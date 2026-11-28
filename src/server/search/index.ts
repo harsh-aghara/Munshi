@@ -199,6 +199,78 @@ export async function executeWebSearch(
   );
 }
 
+function sortContactsByRelevance(contacts: Contact[], targetTerms: string): void {
+  contacts.sort((a, b) => {
+    const scoreA =
+      scoreContactRelevance(a.email, targetTerms) +
+      (a.trust === 'official' ? 50 : 0) +
+      (a.mxOk ? 30 : 0);
+    const scoreB =
+      scoreContactRelevance(b.email, targetTerms) +
+      (b.trust === 'official' ? 50 : 0) +
+      (b.mxOk ? 30 : 0);
+    return scoreB - scoreA;
+  });
+}
+
+async function appendEnrichedContacts(options: {
+  rawContacts: Contact[];
+  seenEmails: Set<string>;
+  targetEntity: string;
+  sourceUrl?: string;
+  fallbackSnippet: string;
+  requireValidMx: boolean;
+  maxTotal?: number;
+  target: Contact[];
+}): Promise<void> {
+  const {
+    rawContacts,
+    seenEmails,
+    targetEntity,
+    sourceUrl,
+    fallbackSnippet,
+    requireValidMx,
+    maxTotal,
+    target,
+  } = options;
+
+  const uniqueCandidates = rawContacts.filter((c) => {
+    if (seenEmails.has(c.email) || isDummyEmail(c.email)) return false;
+    seenEmails.add(c.email);
+    return true;
+  });
+
+  if (uniqueCandidates.length === 0) return;
+
+  const mxByDomain = new Map<string, boolean>();
+  const uniqueDomains = Array.from(
+    new Set(uniqueCandidates.map((c) => c.email.split('@')[1] || '').filter(Boolean)),
+  );
+  await Promise.all(
+    uniqueDomains.map(async (domain) => {
+      mxByDomain.set(domain, await checkDomainMx(domain));
+    }),
+  );
+
+  for (const c of uniqueCandidates) {
+    if (maxTotal !== undefined && target.length >= maxTotal) break;
+    const domain = c.email.split('@')[1] || '';
+    const mxOk = domain ? (mxByDomain.get(domain) ?? false) : false;
+    if (requireValidMx && !mxOk) continue;
+
+    target.push({
+      id: `cnt_web_${target.length + 1}`,
+      email: c.email,
+      label: `${targetEntity} (${domain})`,
+      origin: 'web',
+      trust: isOfficialDomain(domain, targetEntity) ? 'official' : 'third_party',
+      sourceUrl,
+      snippet: c.snippet || fallbackSnippet,
+      mxOk,
+    });
+  }
+}
+
 /**
  * Searches the web for grounding information and extracts verified contacts
  * from both search synthesized answers and snippet content.
@@ -225,39 +297,17 @@ export async function searchWebForGrounding(
   const contacts: Contact[] = [];
   const seenEmails = new Set<string>();
 
-  for (const c of extracted.contacts) {
-    if (seenEmails.has(c.email) || isDummyEmail(c.email)) continue;
-    seenEmails.add(c.email);
-
-    const domain = c.email.split('@')[1] || '';
-    const isOfficial = isOfficialDomain(domain, targetEntity);
-    const mxOk = await checkDomainMx(domain);
-
-    if (!mxOk) continue;
-
-    contacts.push({
-      id: `cnt_web_${contacts.length + 1}`,
-      email: c.email,
-      label: `${targetEntity} (${domain})`,
-      origin: 'web',
-      trust: isOfficial ? 'official' : 'third_party',
-      sourceUrl: results[0]?.url,
-      snippet: c.snippet || answer || `Extracted from web search for ${query}`,
-      mxOk: true,
-    });
-  }
-
-  contacts.sort((a, b) => {
-    const scoreA =
-      scoreContactRelevance(a.email, `${targetEntity}`) +
-      (a.trust === 'official' ? 50 : 0) +
-      (a.mxOk ? 30 : 0);
-    const scoreB =
-      scoreContactRelevance(b.email, `${targetEntity}`) +
-      (b.trust === 'official' ? 50 : 0) +
-      (b.mxOk ? 30 : 0);
-    return scoreB - scoreA;
+  await appendEnrichedContacts({
+    rawContacts: extracted.contacts,
+    seenEmails,
+    targetEntity,
+    sourceUrl: results[0]?.url,
+    fallbackSnippet: answer || `Extracted from web search for ${query}`,
+    requireValidMx: true,
+    target: contacts,
   });
+
+  sortContactsByRelevance(contacts, targetEntity);
 
   return {
     query,
@@ -400,38 +450,38 @@ export async function lookupRecipient(
   const seenEmails = new Set<string>();
   let portalUrl: string | undefined;
 
-  // 3a. Extract contacts directly from synthesized search answers and snippets (clean & fast)
-  const directSnippets = [
-    ...searchAnswers,
-    ...searchResults.map((r) => r.snippet || ''),
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  if (directSnippets) {
-    const directExtracted = extractContactsFromText(directSnippets, 'web');
-    if (!portalUrl && directExtracted.portalUrls.length > 0) {
-      portalUrl = directExtracted.portalUrls[0];
+  // 3a. Extract contacts directly from synthesized search answers and per-result snippets
+  if (searchAnswers.length > 0) {
+    const answerExtracted = extractContactsFromText(searchAnswers.join('\n'), 'web');
+    if (!portalUrl && answerExtracted.portalUrls.length > 0) {
+      portalUrl = answerExtracted.portalUrls[0];
     }
-    for (const c of directExtracted.contacts) {
-      if (seenEmails.has(c.email) || isDummyEmail(c.email)) continue;
-      seenEmails.add(c.email);
+    await appendEnrichedContacts({
+      rawContacts: answerExtracted.contacts,
+      seenEmails,
+      targetEntity: officialLabel,
+      sourceUrl: searchResults[0]?.url,
+      fallbackSnippet: `Found via search for ${officialLabel}`,
+      requireValidMx: false,
+      target: candidates,
+    });
+  }
 
-      const domain = c.email.split('@')[1] || '';
-      const isOfficial = isOfficialDomain(domain, officialLabel);
-      const mxOk = await checkDomainMx(domain);
-
-      candidates.push({
-        id: `cnt_web_${candidates.length + 1}`,
-        email: c.email,
-        label: `${officialLabel} (${domain})`,
-        origin: 'web',
-        trust: isOfficial ? 'official' : 'third_party',
-        sourceUrl: searchResults[0]?.url,
-        snippet: c.snippet || `Found via search for ${officialLabel}`,
-        mxOk,
-      });
+  for (const item of uniqueResults.values()) {
+    if (!item.snippet) continue;
+    const snippetExtracted = extractContactsFromText(item.snippet, 'web');
+    if (!portalUrl && snippetExtracted.portalUrls.length > 0) {
+      portalUrl = snippetExtracted.portalUrls[0];
     }
+    await appendEnrichedContacts({
+      rawContacts: snippetExtracted.contacts,
+      seenEmails,
+      targetEntity: officialLabel,
+      sourceUrl: item.url,
+      fallbackSnippet: item.snippet || `Found on ${item.url}`,
+      requireValidMx: false,
+      target: candidates,
+    });
   }
 
   // 3b. Fetch top results through SSRF-safe fetcher & extract (for additional/fallback contacts)
@@ -444,45 +494,23 @@ export async function lookupRecipient(
         portalUrl = extracted.portalUrls[0];
       }
 
-      for (const c of extracted.contacts) {
-        if (seenEmails.has(c.email) || isDummyEmail(c.email)) continue;
-        seenEmails.add(c.email);
-
-        const domain = c.email.split('@')[1] || '';
-        const isOfficial = isOfficialDomain(domain, officialLabel);
-        const mxOk = await checkDomainMx(domain);
-
-        candidates.push({
-          id: `cnt_web_${candidates.length + 1}`,
-          email: c.email,
-          label: `${officialLabel} (${domain})`,
-          origin: 'web',
-          trust: isOfficial ? 'official' : 'third_party',
-          sourceUrl: item.url,
-          snippet: c.snippet || item.snippet || `Found on ${item.url}`,
-          mxOk,
-        });
-
-        if (candidates.length >= 6) break;
-      }
+      await appendEnrichedContacts({
+        rawContacts: extracted.contacts,
+        seenEmails,
+        targetEntity: officialLabel,
+        sourceUrl: item.url,
+        fallbackSnippet: item.snippet || `Found on ${item.url}`,
+        requireValidMx: false,
+        maxTotal: 6,
+        target: candidates,
+      });
       if (candidates.length >= 6) break;
     } catch {
       // Continue if a page fails SSRF or fetch timeout
     }
   }
 
-  // Sort: domain relevance + official first + mxOk
-  candidates.sort((a, b) => {
-    const scoreA =
-      scoreContactRelevance(a.email, `${officialLabel} ${location}`) +
-      (a.trust === 'official' ? 50 : 0) +
-      (a.mxOk ? 30 : 0);
-    const scoreB =
-      scoreContactRelevance(b.email, `${officialLabel} ${location}`) +
-      (b.trust === 'official' ? 50 : 0) +
-      (b.mxOk ? 30 : 0);
-    return scoreB - scoreA;
-  });
+  sortContactsByRelevance(candidates, `${officialLabel} ${location}`);
 
   const topCandidates = candidates.slice(0, 3);
 

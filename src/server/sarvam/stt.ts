@@ -27,11 +27,46 @@ export interface TranscribeAudioOptions {
   lang: string; // BCP-47 or 'auto'
 }
 
-export async function transcribeAudio(
-  options: TranscribeAudioOptions,
-): Promise<{ segments: Segment[]; detectedLang: string }> {
-  const { audioBlob, lang } = options;
+const VALID_SARVAM_MODES = new Set([
+  'transcribe',
+  'translate',
+  'indic-en',
+  'verbatim',
+  'translit',
+  'codemix',
+]);
 
+// Sarvam rejects MIME types that include codec parameters (e.g. 'audio/webm;codecs=opus').
+const ALLOWED_SARVAM_AUDIO_TYPES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/mpeg3',
+  'audio/x-mpeg-3',
+  'audio/x-mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/pcm_s16le',
+  'audio/l16',
+  'audio/raw',
+  'application/octet-stream',
+  'audio/aac',
+  'audio/x-aac',
+  'audio/aiff',
+  'audio/x-aiff',
+  'audio/ogg',
+  'audio/opus',
+  'audio/flac',
+  'audio/x-flac',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/amr',
+  'audio/x-ms-wma',
+  'audio/webm',
+  'video/webm',
+]);
+
+async function prepareAudioPayload(audioBlob: Blob, lang: string) {
   if (lang !== 'auto' && !getLanguage(lang)) {
     throw new AppError(
       'UNSUPPORTED_LANGUAGE',
@@ -43,52 +78,12 @@ export async function transcribeAudio(
   const langCode = lang === 'auto' ? 'unknown' : lang;
   const model = 'saaras:v3';
 
-  // Defensive mode mapping ensuring strictly valid Sarvam STT modes:
-  // 'transcribe' | 'translate' | 'indic-en' | 'verbatim' | 'translit' | 'codemix'
   let rawMode: string = langDef?.sttMode || 'codemix';
   if (rawMode === 'code-mix') rawMode = 'codemix';
   if (rawMode === 'formal') rawMode = 'transcribe';
-  const VALID_SARVAM_MODES = new Set([
-    'transcribe',
-    'translate',
-    'indic-en',
-    'verbatim',
-    'translit',
-    'codemix',
-  ]);
   const mode = VALID_SARVAM_MODES.has(rawMode) ? rawMode : 'codemix';
 
-  // Sarvam strictly validates MIME types against an exact string whitelist without codec parameters.
-  // Browsers often report 'audio/webm;codecs=opus', which Sarvam rejects if ';codecs=...' is present.
   let cleanType = (audioBlob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
-  const ALLOWED_SARVAM_AUDIO_TYPES = new Set([
-    'audio/mpeg',
-    'audio/mp3',
-    'audio/mpeg3',
-    'audio/x-mpeg-3',
-    'audio/x-mp3',
-    'audio/wav',
-    'audio/x-wav',
-    'audio/wave',
-    'audio/pcm_s16le',
-    'audio/l16',
-    'audio/raw',
-    'application/octet-stream',
-    'audio/aac',
-    'audio/x-aac',
-    'audio/aiff',
-    'audio/x-aiff',
-    'audio/ogg',
-    'audio/opus',
-    'audio/flac',
-    'audio/x-flac',
-    'audio/mp4',
-    'audio/x-m4a',
-    'audio/amr',
-    'audio/x-ms-wma',
-    'audio/webm',
-    'video/webm',
-  ]);
   if (!ALLOWED_SARVAM_AUDIO_TYPES.has(cleanType)) {
     cleanType = 'audio/webm';
   }
@@ -96,16 +91,25 @@ export async function transcribeAudio(
   const ext = cleanType.includes('wav')
     ? 'wav'
     : cleanType.includes('mp4') || cleanType.includes('m4a')
-    ? 'mp4'
-    : cleanType.includes('ogg') || cleanType.includes('opus')
-    ? 'ogg'
-    : cleanType.includes('mp3') || cleanType.includes('mpeg')
-    ? 'mp3'
-    : 'webm';
+      ? 'mp4'
+      : cleanType.includes('ogg') || cleanType.includes('opus')
+        ? 'ogg'
+        : cleanType.includes('mp3') || cleanType.includes('mpeg')
+          ? 'mp3'
+          : 'webm';
 
   const audioBuffer = await audioBlob.arrayBuffer();
-  const normalizedBlob = new Blob([audioBuffer], { type: cleanType });
+  return { audioBuffer, cleanType, ext, langCode, mode, model };
+}
 
+export async function transcribeAudio(
+  options: TranscribeAudioOptions,
+): Promise<{ segments: Segment[]; detectedLang: string }> {
+  const { audioBlob, lang } = options;
+  const { audioBuffer, cleanType, ext, langCode, mode, model } =
+    await prepareAudioPayload(audioBlob, lang);
+
+  const normalizedBlob = new Blob([audioBuffer], { type: cleanType });
   const formData = new FormData();
   formData.append('file', normalizedBlob, `audio.${ext}`);
   formData.append('model', model);
@@ -123,12 +127,12 @@ export async function transcribeAudio(
       { timeoutMs: 45_000 },
     );
     return parseSarvamSttResult(result, lang);
-  } catch (err: any) {
-    // If Sarvam rejects due to audio exceeding 30s limit, automatically fall back to the batch API
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : '';
     const isDurationLimit =
-      err?.message?.includes('Audio duration exceeds') ||
-      err?.message?.includes('30 seconds') ||
-      err?.message?.includes('batch API');
+      message.includes('Audio duration exceeds') ||
+      message.includes('30 seconds') ||
+      message.includes('batch API');
     if (isDurationLimit) {
       return transcribeAudioBatch(options);
     }
@@ -233,76 +237,10 @@ export async function transcribeAudioBatch(
   options: TranscribeAudioOptions,
 ): Promise<{ segments: Segment[]; detectedLang: string }> {
   const { audioBlob, lang } = options;
-
-  if (lang !== 'auto' && !getLanguage(lang)) {
-    throw new AppError(
-      'UNSUPPORTED_LANGUAGE',
-      `Language '${lang}' is not supported for transcription.`,
-    );
-  }
-
-  const langDef = lang !== 'auto' ? getLanguage(lang) : undefined;
-  const langCode = lang === 'auto' ? 'unknown' : lang;
-  const model = 'saaras:v3';
-
-  let rawMode: string = langDef?.sttMode || 'codemix';
-  if (rawMode === 'code-mix') rawMode = 'codemix';
-  if (rawMode === 'formal') rawMode = 'transcribe';
-  const VALID_SARVAM_MODES = new Set([
-    'transcribe',
-    'translate',
-    'indic-en',
-    'verbatim',
-    'translit',
-    'codemix',
-  ]);
-  const mode = VALID_SARVAM_MODES.has(rawMode) ? rawMode : 'codemix';
-
-  let cleanType = (audioBlob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
-  const ALLOWED_SARVAM_AUDIO_TYPES = new Set([
-    'audio/mpeg',
-    'audio/mp3',
-    'audio/mpeg3',
-    'audio/x-mpeg-3',
-    'audio/x-mp3',
-    'audio/wav',
-    'audio/x-wav',
-    'audio/wave',
-    'audio/pcm_s16le',
-    'audio/l16',
-    'audio/raw',
-    'application/octet-stream',
-    'audio/aac',
-    'audio/x-aac',
-    'audio/aiff',
-    'audio/x-aiff',
-    'audio/ogg',
-    'audio/opus',
-    'audio/flac',
-    'audio/x-flac',
-    'audio/mp4',
-    'audio/x-m4a',
-    'audio/amr',
-    'audio/x-ms-wma',
-    'audio/webm',
-    'video/webm',
-  ]);
-  if (!ALLOWED_SARVAM_AUDIO_TYPES.has(cleanType)) {
-    cleanType = 'audio/webm';
-  }
-
-  const ext = cleanType.includes('wav')
-    ? 'wav'
-    : cleanType.includes('mp4') || cleanType.includes('m4a')
-    ? 'mp4'
-    : cleanType.includes('ogg') || cleanType.includes('opus')
-    ? 'ogg'
-    : cleanType.includes('mp3') || cleanType.includes('mpeg')
-    ? 'mp3'
-    : 'webm';
+  const { audioBuffer, cleanType, ext, langCode, mode, model } =
+    await prepareAudioPayload(audioBlob, lang);
 
   const fileName = `audio.${ext}`;
-  const audioBuffer = await audioBlob.arrayBuffer();
 
   // 1. Initiate batch job
   interface BatchInitResponse {
