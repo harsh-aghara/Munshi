@@ -17,10 +17,19 @@ import {
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
 import { verifyEvidenceSnippet } from './extract';
-import { translateText } from './sarvam/translate';
+import { detectScriptLanguage, translateText } from './sarvam/translate';
 import { planWebSearch } from './search/planner';
 import { searchWebForGrounding } from './search';
 import { type Contact } from '@/contracts';
+import { log } from './logger';
+import {
+  MAX_SEARCH_CONTEXT_CHARS,
+  MAX_SEARCH_SNIPPET_CHARS,
+  estimateTokens,
+  getModelContextWindow,
+  sanitizeOcrMarkdown,
+  truncatePreserveEnds,
+} from './text-budget';
 
 export async function processUnderstand(
   request: UnderstandRequest,
@@ -40,10 +49,26 @@ export async function processUnderstand(
   const prevRound = previousCase?.round ?? 0;
   const currentRound = answers ? prevRound + 1 : prevRound;
 
-  // Combine full source text for verbatim verification
+  // Sanitize incoming documents defensively so raw blobs never bloat LLM prompts
+  const sanitizedDocs = docs.map((d) => {
+    const cleaned = sanitizeOcrMarkdown(d.markdown);
+    if (d.markdown.length > cleaned.length) {
+      log.warn(
+        `Sanitized oversized document markdown before understand (originalChars=${d.markdown.length}, finalChars=${cleaned.length})`,
+        { route: '/api/understand' },
+      );
+    }
+    return cleaned === d.markdown ? d : { ...d, markdown: cleaned };
+  });
+
+  // Combine full source text for verbatim verification (deduplicate if customBrief mirrors a single segment)
   const speechText = segments.map((s) => s.text).join(' ');
-  const docsText = docs.map((d) => d.markdown).join('\n');
-  const userInputText = [speechText, customBrief].filter(Boolean).join(' ').trim();
+  const docsText = sanitizedDocs.map((d) => d.markdown).join('\n');
+  const answersText = answers ? Object.values(answers).join('\n') : '';
+  const userInputText =
+    speechText && customBrief && speechText.trim() === customBrief.trim()
+      ? customBrief.trim()
+      : [speechText, customBrief].filter(Boolean).join(' ').trim();
 
   // 1. Dynamic Web Search Grounding (extract only relevant factual content from internet)
   let webGroundingContext = '';
@@ -65,9 +90,15 @@ export async function processUnderstand(
         for (const res of searchResults) {
           if (res.status === 'fulfilled') {
             const data = res.value;
-            if (data.answer) answersList.push(data.answer);
+            if (data.answer) {
+              answersList.push(truncatePreserveEnds(data.answer, MAX_SEARCH_SNIPPET_CHARS));
+            }
             for (const r of data.results) {
-              if (r.snippet) snippetsList.push(`[${r.title}]: ${r.snippet}`);
+              if (r.snippet) {
+                snippetsList.push(
+                  `[${r.title}]: ${truncatePreserveEnds(r.snippet, MAX_SEARCH_SNIPPET_CHARS)}`,
+                );
+              }
             }
             for (const c of data.contacts) {
               if (!webContacts.some((existing) => existing.email === c.email)) {
@@ -78,15 +109,16 @@ export async function processUnderstand(
         }
 
         if (answersList.length > 0 || snippetsList.length > 0) {
-          webGroundingContext = [
-            '=== VERIFIED INTERNET SEARCH CONTEXT (Real-world Grounding) ===',
-            searchPlan.targetEntity ? `Target Entity / Office: "${searchPlan.targetEntity}"` : '',
-            answersList.length > 0 ? `Synthesized Facts & Contacts:\n${answersList.join('\n\n')}` : '',
-            snippetsList.length > 0 ? `Relevant Web Sources:\n${snippetsList.slice(0, 4).join('\n\n')}` : '',
+          const rawContext = [
+            '=== VERIFIED INTERNET SEARCH CONTEXT ===',
+            searchPlan.targetEntity ? `Target Entity: "${searchPlan.targetEntity}"` : '',
+            answersList.length > 0 ? `Synthesized Facts:\n${answersList.join('\n\n')}` : '',
+            snippetsList.length > 0 ? `Web Sources:\n${snippetsList.slice(0, 4).join('\n\n')}` : '',
             '=== END INTERNET SEARCH CONTEXT ===',
           ]
             .filter(Boolean)
             .join('\n\n');
+          webGroundingContext = truncatePreserveEnds(rawContext, MAX_SEARCH_CONTEXT_CHARS);
         }
       }
     } catch (err) {
@@ -94,19 +126,29 @@ export async function processUnderstand(
     }
   }
 
-  const allSourceText = `${speechText}\n${docsText}\n${webGroundingContext}`;
+  const allSourceText = [speechText, customBrief, docsText, answersText, webGroundingContext]
+    .filter(Boolean)
+    .join('\n');
 
-  // Call LLM
-  const systemPrompt = buildUnderstandSystemPrompt();
+  // Call LLM with strict context-window budget enforcement
+  const systemPrompt = buildUnderstandSystemPrompt({ docTypeId });
+  const maxCompletionTokens = 2048;
+  const safetyMarginTokens = 2000;
+  const maxUserTokens = Math.max(
+    2000,
+    getModelContextWindow() - maxCompletionTokens - safetyMarginTokens - estimateTokens(systemPrompt),
+  );
+
   const userPrompt = buildUnderstandUserPrompt({
     docTypeId,
     customBrief,
     segments,
-    docs,
+    docs: sanitizedDocs,
     inputLang,
     answers,
     previousFacts: previousCase?.facts,
     webGroundingContext: webGroundingContext || undefined,
+    maxPromptTokens: maxUserTokens,
   });
 
   const llmResult = await callSarvamLlm<UnderstandLlmOutput>({
@@ -115,6 +157,7 @@ export async function processUnderstand(
       { role: 'user', content: userPrompt },
     ],
     schema: UnderstandLlmOutputSchema,
+    maxTokens: maxCompletionTokens,
     temperature: 0.1,
   });
 
@@ -125,12 +168,16 @@ export async function processUnderstand(
 
   if (docTypeId === 'auto') {
     docTypeSource = 'auto';
-    finalDocType = llmResult.detectedDocTypeId || 'general_letter';
+    const candidateType = llmResult.detectedDocTypeId?.trim();
+    finalDocType =
+      candidateType && candidateType !== 'auto' && getDocType(candidateType)
+        ? candidateType
+        : 'general_letter';
     docTypeConfidence = llmResult.docTypeConfidence ?? 0.85;
   }
 
-  // Build evidence list
-  const evidenceList: Evidence[] = [];
+  // Seed evidence list with previous verified evidence so preserved facts keep valid references
+  const evidenceList: Evidence[] = [...(previousCase?.evidence || [])];
   const findEvidence = (snippet: string): string => {
     if (!snippet) return '';
     // Check if matching snippet already has an Evidence object
@@ -153,7 +200,7 @@ export async function processUnderstand(
     }
 
     // Check docs
-    const matchingDoc = docs.find((d) =>
+    const matchingDoc = sanitizedDocs.find((d) =>
       d.markdown.toLowerCase().includes(snippet.toLowerCase().trim()),
     );
     if (matchingDoc) {
@@ -193,14 +240,22 @@ export async function processUnderstand(
 
   // Filter and build validated facts (Rule: verbatim snippet check)
   const facts: Fact[] = [];
+  const seenFactKeys = new Set<string>();
+  const answersLower = answersText.toLowerCase();
+
   for (const rawFact of llmResult.extractedFacts) {
     const isVerbatim = verifyEvidenceSnippet(
       rawFact.evidenceSnippet,
       allSourceText,
     );
-    // Drop ungrounded facts whose snippet does not appear verbatim in source text or user answers
+    const normalizedVal = rawFact.value.replace(/\s+/g, ' ').trim().toLowerCase();
     const isFromAnswer =
-      answers && Object.values(answers).some((a) => a.includes(rawFact.value));
+      Boolean(answers && rawFact.key in answers && answers[rawFact.key]?.trim()) ||
+      (answersText.length > 0 &&
+        (verifyEvidenceSnippet(rawFact.value, answersText) ||
+          (normalizedVal.length > 0 && answersLower.includes(normalizedVal))));
+
+    // Drop ungrounded facts whose snippet does not appear verbatim in source text or user answers
     if (!isVerbatim && !isFromAnswer && allSourceText.trim().length > 0) {
       continue;
     }
@@ -222,30 +277,56 @@ export async function processUnderstand(
       previousValue: rawFact.previousValue,
       alternatives,
     });
+    seenFactKeys.add(rawFact.key);
   }
 
-  // Handle missing facts: limit to at most 2 per round and cap at round 2
-  const missing: MissingFact[] = [];
-  if (currentRound < 2) {
-    const docDef = getDocType(finalDocType);
-    if (docDef && docDef.grounding !== 'creative') {
-      const candidateMissing = llmResult.missingFacts.slice(0, 2);
-      missing.push(...candidateMissing);
+  // Preserve previously validated facts unless updated/replaced in this round
+  if (previousCase?.facts) {
+    for (const prevFact of previousCase.facts) {
+      if (!seenFactKeys.has(prevFact.key)) {
+        facts.push(prevFact);
+        seenFactKeys.add(prevFact.key);
+      }
+    }
+  }
 
-      // Safety net: Guarantee follow-up questions are in the user's spoken language
-      if (inputLang !== 'en-IN' && missing.length > 0) {
-        for (const mf of missing) {
-          // If the question is predominantly ASCII English, translate it to inputLang
-          const isAsciiEnglish = /^[\x00-\x7F\s.,?!'"\-]+$/.test(mf.question.trim());
-          if (isAsciiEnglish) {
+  // Let the model decide which (and how many) clarifying questions are genuinely needed
+  const missing: MissingFact[] = [];
+  const docDef = getDocType(finalDocType);
+  if (docDef?.grounding !== 'creative') {
+    const seenMissingKeys = new Set<string>();
+    for (const mf of llmResult.missingFacts) {
+      const key = mf.key.trim();
+      const label = mf.label.trim();
+      const question = mf.question.trim();
+      if (!key || !label || !question || seenMissingKeys.has(key)) continue;
+      if (answers && answers[key]?.trim()) continue;
+      seenMissingKeys.add(key);
+      missing.push({ ...mf, key, label, question });
+    }
+
+    // Safety net: ensure follow-up questions use the user's spoken/written language
+    if (inputLang !== 'en-IN' && missing.length > 0) {
+      await Promise.all(
+        missing.map(async (mf) => {
+          const questionOnlyAscii = detectScriptLanguage(mf.question) === 'en-IN';
+          const labelOnlyAscii = detectScriptLanguage(mf.label) === 'en-IN';
+          if (questionOnlyAscii) {
             try {
               mf.question = await translateText(mf.question, 'en-IN', inputLang);
             } catch (e) {
               console.warn('Failed to translate follow-up question to inputLang', e);
             }
           }
-        }
-      }
+          if (labelOnlyAscii) {
+            try {
+              mf.label = await translateText(mf.label, 'en-IN', inputLang);
+            } catch (e) {
+              console.warn('Failed to translate follow-up label to inputLang', e);
+            }
+          }
+        }),
+      );
     }
   }
 
@@ -291,7 +372,7 @@ export async function processUnderstand(
     inputLang,
     segments,
     evidence: evidenceList,
-    docs,
+    docs: sanitizedDocs,
     facts,
     missing,
     contacts: mergedContacts,
