@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { MunshiApiClient } from '@/lib/api-client';
 import { VoiceRecorder, globalAudioPlayer, formatTime } from '@/lib/audio';
+import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-activity';
 import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { t } from '@/lib/i18n';
@@ -38,6 +39,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     setDraft,
     prefs,
     setLoading,
+    setEditorActivity,
     setError,
   } = useMunshiStore();
 
@@ -164,7 +166,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
   // Core stream drafting execution
   const executeDraftGeneration = async (effectiveCase: CaseState) => {
     setIsDrafting(true);
-    setLoading(true, `Drafting ${targetDocTypeTitle} with Munshi...`);
+    const controller = new AbortController();
 
     try {
       const letterLang =
@@ -183,31 +185,35 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
       };
       setDraft(initialDraft, false);
 
-      const finalDraft = await MunshiApiClient.streamDraft(
-        {
+      const { draft: finalDraft, aborted } = await runDraftStreamWithActivity({
+        payload: {
           case: effectiveCase,
           letterLang,
           tone: prefs.tone || { id: 'formal' },
           params: effectiveCase.params || {},
           today: new Date().toISOString().split('T')[0],
         },
-        (event) => {
-          if (event.type === 'block') {
-            setDraft({
-              ...initialDraft,
-              blocks: [
-                ...initialDraft.blocks.filter((b) => b.id !== event.block.id),
-                event.block,
-              ],
-            });
-          }
-        }
-      );
+        snapshotDraft: initialDraft,
+        initialOrbState: 'solving',
+        initialText: `Drafting ${targetDocTypeTitle}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      setEditorActivity(null);
+      if (aborted || !finalDraft) {
+        setDraft(null, false);
+        return;
+      }
 
       setDraft(finalDraft, true);
       onDraftGenerated(finalDraft);
-    } catch (err: any) {
-      setError(err);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any);
+      }
     } finally {
       setIsDrafting(false);
       setLoading(false);

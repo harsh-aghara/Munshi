@@ -345,7 +345,7 @@ export const WritingInput: React.FC = () => {
 
       setAttachedDoc(doc);
     } catch (err: any) {
-      setError(err);
+      setError(err, () => processFile(rawFile));
     } finally {
       setIsUploadingDoc(false);
       setUploadingFileName('');
@@ -465,7 +465,7 @@ export const WritingInput: React.FC = () => {
       setActiveView('editor');
       setActivePhoneTab('document');
     } catch (err: any) {
-      setError(err);
+      setError(err, handleContinue);
     } finally {
       setLoading(false);
       setIsProcessing(false);

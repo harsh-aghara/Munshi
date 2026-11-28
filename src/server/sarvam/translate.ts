@@ -97,6 +97,7 @@ export async function translateText(
   text: string,
   sourceLang: string,
   targetLang: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!text || !text.trim()) return text;
 
@@ -130,7 +131,7 @@ export async function translateText(
         model: 'mayura:v1',
       }),
     },
-    { timeoutMs: 30_000 },
+    { timeoutMs: 30_000, signal },
   );
 
   return res.translated_text || text;
@@ -139,6 +140,10 @@ export async function translateText(
 export async function translateDraft(
   draft: Draft,
   targetLang: string,
+  options?: {
+    signal?: AbortSignal;
+    onBlock?: (block: DraftBlock, index: number, total: number) => void;
+  },
 ): Promise<Draft> {
   if (!isTranslateSupported(targetLang)) {
     throw new AppError(
@@ -162,11 +167,19 @@ export async function translateDraft(
       : draft.lang;
 
   const translatedBlocks: DraftBlock[] = [];
+  const total = draft.blocks.length;
 
-  for (const block of draft.blocks) {
+  for (let idx = 0; idx < total; idx++) {
+    if (options?.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const block = draft.blocks[idx];
+
     // Preserve empty or whitespace blocks
     if (!block.text || !block.text.trim()) {
-      translatedBlocks.push({ ...block });
+      const cloned = { ...block };
+      translatedBlocks.push(cloned);
+      options?.onBlock?.(cloned, idx, total);
       continue;
     }
 
@@ -180,13 +193,13 @@ export async function translateDraft(
         if (!line.trim()) {
           translatedLines.push('');
         } else {
-          const transLine = await translateText(line, effectiveSource, targetLang);
+          const transLine = await translateText(line, effectiveSource, targetLang, options?.signal);
           translatedLines.push(transLine);
         }
       }
       translatedText = translatedLines.join('\n');
     } else {
-      translatedText = await translateText(block.text, effectiveSource, targetLang);
+      translatedText = await translateText(block.text, effectiveSource, targetLang, options?.signal);
     }
 
     // Grounding check: verify that identifiers survived
@@ -194,14 +207,17 @@ export async function translateDraft(
     const grounding =
       block.grounding === 'verified' && idsSurvive ? 'verified' : 'unverified';
 
-    translatedBlocks.push({
+    const translatedBlock: DraftBlock = {
       id: `blk_tr_${Date.now()}_${translatedBlocks.length + 1}`,
       role: block.role,
       text: translatedText,
       evidenceIds: [...block.evidenceIds],
       grounding,
       locked: block.locked, // Keep locked state (especially for disclaimer)
-    });
+    };
+
+    translatedBlocks.push(translatedBlock);
+    options?.onBlock?.(translatedBlock, idx, total);
   }
 
   return {

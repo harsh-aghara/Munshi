@@ -16,6 +16,7 @@ interface DocumentCanvasProps {
 }
 
 export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({ draft }) => {
+  const editorActivity = useMunshiStore((s) => s.editorActivity);
   const docTypeDef = getDocTypeById(draft.docType);
   const groundingPolicy = docTypeDef?.grounding || 'facts';
   const langDef = getLanguageByCode(draft.lang);
@@ -73,8 +74,16 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({ draft }) => {
       <div
         id="munshi-document-preview"
         style={fontFamilyStyle}
-        className={`document-sheet w-full max-w-[820px] min-h-[360px] sm:min-h-[520px] md:min-h-[560px] rounded-[4px] border border-munshi-border bg-munshi-surface text-munshi-foreground p-4 sm:p-10 md:p-14 shadow-paper transition-all select-text ${leadingClass}`}
+        className={`document-sheet relative overflow-hidden w-full max-w-[820px] min-h-[360px] sm:min-h-[520px] md:min-h-[560px] rounded-[4px] border border-munshi-border bg-munshi-surface text-munshi-foreground p-4 sm:p-10 md:p-14 shadow-paper transition-all select-text ${leadingClass}`}
       >
+        {editorActivity && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-[2px] bg-munshi-accent-soft overflow-hidden no-print"
+          >
+            <div className="h-full w-1/3 bg-munshi-accent animate-[munshi-progress_1.4s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:w-full" />
+          </div>
+        )}
         {renderLayout()}
       </div>
 

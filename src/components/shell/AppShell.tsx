@@ -18,7 +18,6 @@ import { NewCaseModal } from '@/components/NewCaseModal';
 import { StatusNotificationBar } from '@/components/StatusNotificationBar';
 import { UserProfileModal } from '@/components/profile/UserProfileModal';
 import { ShortcutsModal } from './ShortcutsModal';
-import { StudioCraftingOverlay } from '@/components/common/StudioCraftingOverlay';
 
 export const AppShell: React.FC = () => {
   const {
@@ -163,8 +162,7 @@ export const AppShell: React.FC = () => {
       {/* 3. Mobile Bottom Navigation */}
       <MobileNavigation />
 
-      {/* 4. Global Modals, Crafting Overlay & System Alerts */}
-      <StudioCraftingOverlay />
+      {/* 4. Global Modals & System Alerts */}
       <StatusNotificationBar />
       <AccessCodeModal />
       <SendModal />

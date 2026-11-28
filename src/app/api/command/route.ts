@@ -11,8 +11,8 @@ export const maxDuration = 30;
 
 export const POST = apiHandler({
   schema: CommandRequestSchema,
-  handler: async (body) => {
-    const result = await routeCommand(body);
+  handler: async (body, _ctx, req) => {
+    const result = await routeCommand(body, { signal: req.signal });
     return Response.json(result);
   },
 });

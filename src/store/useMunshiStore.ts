@@ -21,6 +21,23 @@ const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
 const LOCAL_STORAGE_VIEW_MODE_KEY = `munshi_view_mode_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
 
+export type EditorOrbState =
+  | 'working'
+  | 'searching'
+  | 'solving'
+  | 'listening'
+  | 'connecting'
+  | 'weaving'
+  | 'composing'
+  | 'breathing'
+  | 'shaping';
+
+export interface EditorActivity {
+  orbState: EditorOrbState;
+  text: string;
+  cancel?: () => void;
+}
+
 export interface UserProfile {
   fullName: string;
   email: string;
@@ -53,8 +70,10 @@ export interface MunshiStoreState {
   // UI State
   isLoading: boolean;
   loadingMessage: string;
+  editorActivity: EditorActivity | null;
   statusNotification: { message: string; type: 'success' | 'info' } | null;
   error: ApiError | null;
+  errorRetryAction: (() => void) | null;
   activePhoneTab: 'capture' | 'document';
   activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'settings';
   editorViewMode: 'single' | 'side-by-side';
@@ -89,9 +108,10 @@ export interface MunshiStoreState {
   resolveConflict: (factKey: string, chosenValue: string) => void;
   updateContact: (contactId: string, partial: Partial<Contact>) => void;
   setLoading: (loading: boolean, message?: string) => void;
+  setEditorActivity: (activity: EditorActivity | null) => void;
   setStatusNotification: (notif: { message: string; type: 'success' | 'info' } | null) => void;
   notifySuccess: (message: string, durationMs?: number) => void;
-  setError: (error: ApiError | null) => void;
+  setError: (error: ApiError | null, retryAction?: (() => void) | null) => void;
   setActivePhoneTab: (tab: 'capture' | 'document') => void;
   setIsPlayingTTS: (playing: boolean, blockId?: string | null) => void;
   setShowSendModal: (show: boolean) => void;
@@ -250,8 +270,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
 
     isLoading: false,
     loadingMessage: '',
+    editorActivity: null,
     statusNotification: null,
     error: null,
+    errorRetryAction: null,
     activePhoneTab: 'capture',
     activeView: 'home',
     editorViewMode: 'single',
@@ -617,6 +639,12 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         statusNotification: loading ? null : state.statusNotification,
       })),
 
+    setEditorActivity: (activity) =>
+      set((state) => ({
+        editorActivity: activity,
+        statusNotification: activity ? null : state.statusNotification,
+      })),
+
     setStatusNotification: (notif) => set({ statusNotification: notif }),
 
     notifySuccess: (message: string, durationMs: number = 3000) => {
@@ -624,6 +652,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         statusNotification: { message, type: 'success' },
         isLoading: false,
         loadingMessage: '',
+        editorActivity: null,
       });
       setTimeout(() => {
         const current = get().statusNotification;
@@ -633,7 +662,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
       }, durationMs);
     },
 
-    setError: (error: ApiError | null) => set({ error }),
+    setError: (error: ApiError | null, retryAction: (() => void) | null = null) =>
+      set({ error, errorRetryAction: error ? retryAction : null }),
 
     setActivePhoneTab: (tab: 'capture' | 'document') => set({ activePhoneTab: tab }),
 
@@ -658,8 +688,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => {
         focusedEvidenceId: null,
         isLoading: false,
         loadingMessage: '',
+        editorActivity: null,
         statusNotification: null,
         error: null,
+        errorRetryAction: null,
         activePhoneTab: 'capture',
         activeView: 'home',
         isPlayingTTS: false,

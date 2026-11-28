@@ -14,6 +14,7 @@ import { languages, getLanguageByCode } from '@/config/languages';
 import { getTonesForCategory, isToneAllowedForType } from '@/config/tones';
 import { MunshiApiClient } from '@/lib/api-client';
 import { globalAudioPlayer } from '@/lib/audio';
+import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-activity';
 import { t } from '@/lib/i18n';
 import {
   ArrowLeft,
@@ -36,7 +37,6 @@ import {
   FileText,
   Clock,
   ArrowRight,
-  Loader2,
   Columns2,
 } from 'lucide-react';
 import { getSavedDocuments, type SavedDocument } from '@/lib/documents-storage';
@@ -145,10 +145,8 @@ export const EditorWorkspace: React.FC = () => {
     draftHistoryIndex,
     prefs,
     setPrefs,
-    isLoading,
-    loadingMessage,
     statusNotification,
-    setLoading,
+    setEditorActivity,
     notifySuccess,
     setError,
     setActiveView,
@@ -179,7 +177,36 @@ export const EditorWorkspace: React.FC = () => {
   const [isResizingPanel, setIsResizingPanel] = useState(false);
   const [senderMode, setSenderMode] = useState<'profile' | 'custom' | null>(null);
   const [confirmAction, setConfirmAction] = useState<ExportActionType | null>(null);
+  const [utilityFade, setUtilityFade] = useState({ left: false, right: false });
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const utilityStripRef = useRef<HTMLDivElement>(null);
+
+  const updateUtilityFade = () => {
+    const el = utilityStripRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setUtilityFade((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right },
+    );
+  };
+
+  useEffect(() => {
+    const el = utilityStripRef.current;
+    if (!el) return;
+    updateUtilityFade();
+
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(updateUtilityFade)
+        : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateUtilityFade);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateUtilityFade);
+    };
+  }, [draft?.version, draft?.lang, evidenceDrawerOpen, verifyDrawerOpen, sidePanelWidth, editorViewMode]);
 
   // Scroll to top when transitioning from consultation/artifacts into a generated document
   const hasDraftBlocks = Boolean(draft && draft.blocks.length > 0);
@@ -504,8 +531,10 @@ export const EditorWorkspace: React.FC = () => {
       return;
     }
 
+    const controller = new AbortController();
+    const snapshot = draft;
+
     try {
-      setLoading(true, `Refining tone to ${toneId}...`);
       setPrefs({ tone: { id: toneId } });
 
       const targetLang =
@@ -513,24 +542,36 @@ export const EditorWorkspace: React.FC = () => {
           ? caseState.inputLang || 'en-IN'
           : prefs.letterLang;
 
-      const newDraft = await MunshiApiClient.streamDraft(
-        {
+      const { draft: newDraft, aborted } = await runDraftStreamWithActivity({
+        payload: {
           case: caseState,
           letterLang: targetLang,
           tone: { id: toneId },
           params: caseState.params || {},
           today: new Date().toISOString().split('T')[0],
           toneChange: { id: toneId },
-          currentDraft: draft || undefined,
+          currentDraft: snapshot || undefined,
         },
-        () => {}
-      );
+        snapshotDraft: snapshot,
+        initialOrbState: 'solving',
+        initialText: `Adjusting tone to ${toneId}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      if (aborted || !newDraft) {
+        setEditorActivity(null);
+        return;
+      }
 
       setDraft(newDraft, true);
       notifySuccess(`Refined tone to ${toneId} · v${newDraft.version}`);
-    } catch (err: any) {
-      setError(err);
-      setLoading(false);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any, () => handleSelectTone(toneId));
+      }
     }
   };
 
@@ -547,14 +588,9 @@ export const EditorWorkspace: React.FC = () => {
       className="relative flex flex-row h-full w-full overflow-hidden bg-munshi-bg transition-colors"
     >
       {/* 1. Main Canvas Area (Smoothly flexes side-by-side when Evidence or Verify panel opens on desktop) */}
-      <div
-        ref={scrollContainerRef}
-        className={`flex-1 min-w-0 px-4 sm:px-6 py-4 sm:py-6 relative flex flex-col transition-all duration-200 ease-out ${
-          isEmptyLanding ? 'overflow-hidden' : 'overflow-y-auto'
-        }`}
-      >
-        {/* Top Row: Back icon + Document/Chat Title (left) & Consistent HeaderControls (right) */}
-        <div className="w-full flex items-center justify-between gap-3 shrink-0 mb-4 sm:mb-6 select-none no-print">
+      <div className="flex-1 min-w-0 relative flex flex-col h-full overflow-hidden transition-all duration-200 ease-out">
+        {/* Top Row: Pinned calmly above the scroll fade joint */}
+        <div className="w-full flex items-center justify-between gap-3 shrink-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-2.5 bg-munshi-bg z-20 select-none no-print">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
@@ -587,19 +623,7 @@ export const EditorWorkspace: React.FC = () => {
               )}
 
               {/* Non-disruptive Inline Live Status Pill (Zero Layout Shift) */}
-              {isLoading ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-munshi-accent-soft text-munshi-accent-strong border border-munshi-accent/30 text-xs font-medium animate-in fade-in duration-150 shrink-0 select-none shadow-2xs"
-                  title={loadingMessage || 'Working...'}
-                >
-                  <Loader2 className="h-3 w-3 animate-spin text-munshi-accent shrink-0" />
-                  <span className="truncate max-w-[110px] sm:max-w-[200px] md:max-w-xs text-[11px] font-medium">
-                    {loadingMessage || 'Updating...'}
-                  </span>
-                </div>
-              ) : statusNotification ? (
+              {statusNotification && (
                 <div
                   role="status"
                   aria-live="polite"
@@ -611,28 +635,44 @@ export const EditorWorkspace: React.FC = () => {
                     {statusNotification.message}
                   </span>
                 </div>
-              ) : null}
+              )}
             </div>
           </div>
 
           <HeaderControls className="shrink-0" />
         </div>
-        {caseState && (!draft || draft.blocks.length === 0) && (caseState.missing?.length ?? 0) > 0 ? (
-          /* Pre-Drafting Follow-up Questions Consultation */
-          <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
-            <PreDraftConsultation
-              onDraftGenerated={(newDraft) => {
-                setDraft(newDraft, true);
-                scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-              }}
+
+        {/* Scrollable Workspace Viewport with Subtle Top & Bottom Joint Fades */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          {!isEmptyLanding && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-munshi-bg/90 to-transparent z-10 no-print"
             />
-          </div>
-        ) : !draft || draft.blocks.length === 0 ? (
-          /* Graceful, human-touch empty state */
-          <EditorEmptyState />
-        ) : (
-          /* Active Document Studio: Default to ONE focused, distraction-free A4 sheet */
-          <div className="w-full max-w-[860px] mx-auto flex flex-col items-center justify-start pb-24 sm:pb-28 animate-in fade-in slide-in-from-bottom-2 duration-300">
+          )}
+
+          <div
+            ref={scrollContainerRef}
+            className={`flex-1 min-h-0 px-4 sm:px-6 pt-1.5 pb-5 relative flex flex-col ${
+              isEmptyLanding ? 'overflow-hidden' : 'overflow-y-auto'
+            }`}
+          >
+            {caseState && (!draft || draft.blocks.length === 0) && (caseState.missing?.length ?? 0) > 0 ? (
+              /* Pre-Drafting Follow-up Questions Consultation */
+              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
+                <PreDraftConsultation
+                  onDraftGenerated={(newDraft) => {
+                    setDraft(newDraft, true);
+                    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+                  }}
+                />
+              </div>
+            ) : !draft || draft.blocks.length === 0 ? (
+              /* Graceful, human-touch empty state */
+              <EditorEmptyState />
+            ) : (
+              /* Active Document Studio: Default to ONE focused, distraction-free A4 sheet */
+              <div className="w-full max-w-[860px] mx-auto flex flex-col items-center justify-start pb-6 sm:pb-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
             {editorViewMode === 'side-by-side' ? (
               /* Revision history diff view */
               <div className="w-full space-y-4">
@@ -653,8 +693,19 @@ export const EditorWorkspace: React.FC = () => {
               </div>
             ) : (
               <div className="w-full flex flex-col items-center justify-start">
-                {/* 2. Slim Utility Desk Strip ABOVE the paper sheet (Single line for every language) */}
-                <div className="w-full max-w-[820px] mb-3 px-0.5 flex flex-nowrap items-center justify-between gap-2 text-xs no-print select-none relative z-10 overflow-x-auto no-scrollbar">
+                {/* 2. Slim Utility Desk Strip ABOVE the paper sheet (Single line with subtle overflow edge fades) */}
+                <div className="relative w-full max-w-[820px] mb-3 no-print select-none z-10">
+                  {utilityFade.left && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-munshi-bg/85 to-transparent z-10"
+                    />
+                  )}
+                  <div
+                    ref={utilityStripRef}
+                    onScroll={updateUtilityFade}
+                    className="w-full px-0.5 flex flex-nowrap items-center justify-between gap-2 text-xs overflow-x-auto no-scrollbar"
+                  >
                   <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
@@ -781,6 +832,13 @@ export const EditorWorkspace: React.FC = () => {
                       );
                     })()}
                   </div>
+                  </div>
+                  {utilityFade.right && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-gradient-to-l from-munshi-bg/85 to-transparent z-10"
+                    />
+                  )}
                 </div>
 
                 {/* 4. Genuine Crisp A4 Paper Sheet (Archival stationery resting on desk) */}
@@ -873,11 +931,20 @@ export const EditorWorkspace: React.FC = () => {
               </div>
             )}
           </div>
-        )}
+            )}
+          </div>
 
-        {/* 6. Bottom Refinement Chat Box (Sticky, clean z-index below drawers z-40 & modals z-50) */}
+          {draft && draft.blocks.length > 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-munshi-bg/90 to-transparent z-10 no-print"
+            />
+          )}
+        </div>
+
+        {/* 6. Docked Bottom Refinement Pill (Separate desk strip outside scroll area — zero paper overlap) */}
         {draft && draft.blocks.length > 0 && (
-          <div className="sticky bottom-2 sm:bottom-4 z-20 mx-auto w-full max-w-lg no-print">
+          <div className="shrink-0 px-4 sm:px-6 pt-1 pb-3 sm:pb-4 bg-munshi-bg z-20 no-print">
             <FloatingCorrectionBar />
           </div>
         )}

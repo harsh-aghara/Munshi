@@ -2,20 +2,22 @@
 
 import React from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { MunshiApiClient } from '@/lib/api-client';
 import { getLanguageByCode } from '@/config/languages';
 import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import {
   Languages,
-  Sparkles,
+  PenLine,
   Repeat,
   X,
-  Loader2,
-  FileCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import {
+  isAbortError,
+  runDraftStreamWithActivity,
+  runTranslateStreamWithActivity,
+} from '@/lib/draft-stream-activity';
 
 export const LanguageChangeDialog: React.FC = () => {
   const {
@@ -26,7 +28,8 @@ export const LanguageChangeDialog: React.FC = () => {
     caseState,
     prefs,
     setPrefs,
-    setLoading,
+    setEditorActivity,
+    notifySuccess,
     setError,
   } = useMunshiStore();
 
@@ -35,55 +38,84 @@ export const LanguageChangeDialog: React.FC = () => {
   const { targetLang } = showLangChangeDialog;
   const targetLangDef = getLanguageByCode(targetLang);
   const targetLangLabel = targetLangDef ? targetLangDef.label : targetLang;
+  const targetLangNative = targetLangDef ? targetLangDef.nativeLabel : targetLang;
 
   const docTypeDef = getDocTypeById(draft.docType);
   const isCreative = docTypeDef?.grounding === 'creative';
 
-  // Option 1: Translate this draft (POST /api/translate)
+  // Option 1: Translate this draft (POST /api/translate with live block streaming)
   const handleTranslate = async () => {
     setShowLangChangeDialog(null);
-    try {
-      setLoading(true, `Translating document to ${targetLangLabel}...`);
-      setError(null);
+    const controller = new AbortController();
+    const snapshot = draft;
 
-      const translated = await MunshiApiClient.translateDraft(draft, targetLang);
+    try {
+      setError(null);
+      const { draft: translated, aborted } = await runTranslateStreamWithActivity({
+        currentDraft: snapshot,
+        targetLang,
+        initialText: `Translating to ${targetLangNative}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      if (aborted || !translated) {
+        setEditorActivity(null);
+        return;
+      }
+
       setDraft(translated, true);
       setPrefs({ letterLang: targetLang });
-    } catch (err: any) {
-      setError(err);
-    } finally {
-      setLoading(false);
+      notifySuccess(`Translated to ${targetLangNative} · v${translated.version}`);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any, handleTranslate);
+      }
     }
   };
 
-  // Option 2: Rewrite in this language (POST /api/draft with mode: 'rewrite')
+  // Option 2: Rewrite in this language (POST /api/draft with mode: 'rewrite' & live streaming)
   const handleRewrite = async () => {
     if (!caseState) return;
     setShowLangChangeDialog(null);
+    const controller = new AbortController();
+    const snapshot = draft;
 
     try {
-      setLoading(true, `Rewriting document in ${targetLangLabel}...`);
       setError(null);
-
-      const newDraft = await MunshiApiClient.streamDraft(
-        {
+      const { draft: newDraft, aborted } = await runDraftStreamWithActivity({
+        payload: {
           case: caseState,
           letterLang: targetLang,
           tone: prefs.tone || { id: 'formal' },
           params: caseState.params,
           today: new Date().toISOString().split('T')[0],
           mode: 'rewrite',
-          currentDraft: draft,
+          currentDraft: snapshot,
         },
-        () => {}
-      );
+        snapshotDraft: snapshot,
+        initialOrbState: 'solving',
+        initialText: `Rewriting in ${targetLangNative}...`,
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      if (aborted || !newDraft) {
+        setEditorActivity(null);
+        return;
+      }
 
       setDraft(newDraft, true);
       setPrefs({ letterLang: targetLang });
-    } catch (err: any) {
-      setError(err);
-    } finally {
-      setLoading(false);
+      notifySuccess(`Rewritten in ${targetLangNative} · v${newDraft.version}`);
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as any, handleRewrite);
+      }
     }
   };
 
@@ -144,7 +176,7 @@ export const LanguageChangeDialog: React.FC = () => {
             }`}
           >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-munshi-accent-soft text-munshi-accent-strong mt-0.5">
-              <Sparkles className="h-4 w-4" />
+              <PenLine className="h-4 w-4" />
             </span>
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-munshi-foreground">

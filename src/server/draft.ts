@@ -9,15 +9,36 @@ import {
   type DraftLlmOutput,
 } from './prompts/draft';
 import {
+  type BlockRole,
   type Draft,
   type DraftBlock,
   type DraftRequest,
   type DraftEvent,
+  BlockRoleSchema,
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
 import { verifyBlockGrounding, ensureDisclaimerBlock } from './grounding';
 
-export async function generateDraft(request: DraftRequest): Promise<{
+function extractStreamingBlockRole(jsonBuffer: string): {
+  role?: BlockRole;
+  blockCount: number;
+} | null {
+  const roleMatches = Array.from(jsonBuffer.matchAll(/"role"\s*:\s*"([^"]+)"/g));
+  if (roleMatches.length === 0) return null;
+
+  const lastRoleRaw = roleMatches[roleMatches.length - 1]?.[1];
+  const parsedRole = BlockRoleSchema.safeParse(lastRoleRaw);
+  return {
+    role: parsedRole.success ? parsedRole.data : undefined,
+    blockCount: roleMatches.length,
+  };
+}
+
+export async function streamGenerateDraft(
+  request: DraftRequest,
+  onEvent: (event: DraftEvent) => void,
+  signal?: AbortSignal,
+): Promise<{
   draft: Draft;
   changedBlockIds?: string[];
   events: DraftEvent[];
@@ -52,6 +73,9 @@ export async function generateDraft(request: DraftRequest): Promise<{
     currentDraft,
   });
 
+  onEvent({ type: 'stage', stage: 'planning' });
+
+  let lastStageKey = '';
   const llmResult = await callSarvamLlm<DraftLlmOutput>({
     messages: [
       { role: 'system', content: systemPrompt },
@@ -59,6 +83,24 @@ export async function generateDraft(request: DraftRequest): Promise<{
     ],
     schema: DraftLlmOutputSchema,
     temperature: groundingPolicy === 'creative' ? 0.7 : 0.2,
+    signal,
+    onPlanning: () => {
+      onEvent({ type: 'stage', stage: 'planning' });
+    },
+    onContentDelta: (_delta, fullContent) => {
+      const progress = extractStreamingBlockRole(fullContent);
+      const key = progress
+        ? `${progress.blockCount}:${progress.role || ''}`
+        : 'drafting';
+      if (key !== lastStageKey) {
+        lastStageKey = key;
+        onEvent({
+          type: 'stage',
+          stage: 'drafting',
+          role: progress?.role,
+        });
+      }
+    },
   });
 
   const contactText = (caseState.contacts || [])
@@ -70,13 +112,17 @@ export async function generateDraft(request: DraftRequest): Promise<{
   const sourceText = `${caseState.segments.map((s) => s.text).join(' ')} ${caseState.docs.map((d) => d.markdown).join(' ')} ${contactText} ${recipientText}`;
   const userFactValues = caseState.facts.map((f) => f.value);
 
-  // Assemble and verify draft blocks
+  // Assemble and verify draft blocks, streaming each block as it completes
   const blocks: DraftBlock[] = [];
   const events: DraftEvent[] = [];
   const changedBlockIds: string[] = [];
 
   for (let i = 0; i < llmResult.blocks.length; i++) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const rawBlock = llmResult.blocks[i];
+    onEvent({ type: 'stage', stage: 'verifying', role: rawBlock.role });
     const blockId = `blk_${Date.now()}_${i + 1}`;
 
     // Link evidence if snippet was returned
@@ -125,10 +171,12 @@ export async function generateDraft(request: DraftRequest): Promise<{
     blocks.push(candidateBlock);
     changedBlockIds.push(blockId);
 
-    events.push({
+    const blockEv: DraftEvent = {
       type: 'block',
       block: candidateBlock,
-    });
+    };
+    events.push(blockEv);
+    onEvent(blockEv);
   }
 
   // Ensure disclaimer block if applicable (BE-13: legal-style types always carry disclaimer, locked)
@@ -145,15 +193,25 @@ export async function generateDraft(request: DraftRequest): Promise<{
     blocks: finalBlocks,
   };
 
-  events.push({
+  const doneEv: DraftEvent = {
     type: 'done',
     draft: finalDraft,
     changedBlockIds,
-  });
+  };
+  events.push(doneEv);
+  onEvent(doneEv);
 
   return {
     draft: finalDraft,
     changedBlockIds,
     events,
   };
+}
+
+export async function generateDraft(request: DraftRequest): Promise<{
+  draft: Draft;
+  changedBlockIds?: string[];
+  events: DraftEvent[];
+}> {
+  return streamGenerateDraft(request, () => {});
 }
