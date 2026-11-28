@@ -67,7 +67,18 @@ import {
 import { formatTime } from '../src/lib/audio.ts';
 import { parseSarvamSttResult } from '../src/server/sarvam/stt.ts';
 import { LIMITS } from '../src/server/rate-limit.ts';
-import { UnderstandLlmOutputSchema } from '../src/server/prompts/understand.ts';
+import {
+  UnderstandLlmOutputSchema,
+  buildUnderstandSystemPrompt,
+  buildUnderstandUserPrompt,
+} from '../src/server/prompts/understand.ts';
+import { buildDraftPrompt } from '../src/server/prompts/draft.ts';
+import {
+  estimateTokens,
+  sanitizeOcrMarkdown,
+  MAX_OCR_MARKDOWN_CHARS,
+} from '../src/server/text-budget.ts';
+import { extractMarkdownFromVisionPayload } from '../src/server/sarvam/vision.ts';
 
 // ── 1. Email Regex & OCR Normalization ───────────────────────────────────────
 
@@ -583,4 +594,218 @@ test('isOfficialDomain: recognizes government and educational TLDs', () => {
   assert.equal(isOfficialDomain('iitb.ac.in'), true);
   assert.equal(isOfficialDomain('randomblog.com'), false);
   assert.equal(isOfficialDomain('hdfcbank.com', 'HDFC Bank'), true);
+});
+
+// ── 11. OCR Sanitization, Token Budgeting & Prompt Optimization ───────────────
+
+function makeStoredZip(entries: Array<{ name: string; content: string }>): Uint8Array {
+  const utf8 = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBytes = utf8.encode(entry.name);
+    const dataBytes = utf8.encode(entry.content);
+
+    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true); // stored
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(dataBytes, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+    cdParts.push(cd);
+
+    offset += local.length;
+  }
+
+  const cdSize = cdParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+
+  const out = new Uint8Array(offset + cdSize + 22);
+  let pos = 0;
+  for (const p of [...localParts, ...cdParts, eocd]) {
+    out.set(p, pos);
+    pos += p.length;
+  }
+  return out;
+}
+
+test('sanitizeOcrMarkdown strips inline base64 payloads, collapses loops, and bounds size', () => {
+  const hugeBase64 = 'A'.repeat(180_000);
+  const raw = [
+    'Invoice #INV-42',
+    `![receipt](data:image/jpeg;base64,${hugeBase64})`,
+    `<img src="data:image/png;base64,${hugeBase64}" alt="logo" />`,
+    'Repeated noise line',
+    'Repeated noise line',
+    'Repeated noise line',
+    'Repeated noise line',
+    'Repeated noise line',
+    'Total Paid: ₹1,250',
+  ].join('\n');
+
+  const cleaned = sanitizeOcrMarkdown(raw);
+  assert.ok(cleaned.length <= MAX_OCR_MARKDOWN_CHARS);
+  assert.equal(cleaned.includes('AAAA'), false);
+  assert.match(cleaned, /Invoice #INV-42/);
+  assert.match(cleaned, /Total Paid: ₹1,250/);
+  assert.match(cleaned, /repeated lines omitted/);
+});
+
+test('extractMarkdownFromVisionPayload extracts multi-page ZIP markdown and rejects binary non-ZIPs', () => {
+  const hugeBase64 = 'B'.repeat(160_000);
+  const zip = makeStoredZip([
+    { name: 'page_1.md', content: `Header details\n![img](data:image/jpeg;base64,${hugeBase64})` },
+    { name: 'page_2.md', content: 'Footer amount ₹500' },
+  ]);
+
+  const md = extractMarkdownFromVisionPayload(zip, 'application/zip');
+  assert.match(md, /Header details/);
+  assert.match(md, /Footer amount ₹500/);
+  assert.equal(md.includes('BBBB'), false);
+
+  assert.throws(
+    () => extractMarkdownFromVisionPayload(new Uint8Array([1, 2, 3, 4, 5]), 'image/jpeg'),
+    /Unexpected binary document parser response/,
+  );
+});
+
+test('buildUnderstandSystemPrompt scopes schema dynamically and avoids hardcoded examples', () => {
+  const autoPrompt = buildUnderstandSystemPrompt({ docTypeId: 'auto' });
+  const focusedPrompt = buildUnderstandSystemPrompt({ docTypeId: 'billing_dispute' });
+  const customPrompt = buildUnderstandSystemPrompt({ docTypeId: 'custom' });
+
+  assert.ok(focusedPrompt.length < autoPrompt.length, 'Focused prompt should be smaller than auto catalog');
+  assert.equal(focusedPrompt.includes('short_story'), false, 'Focused prompt should exclude unrelated catalog types');
+  assert.match(focusedPrompt, /invoiceNumber/);
+  assert.equal(focusedPrompt.includes('"customDef"'), false);
+  assert.match(customPrompt, /"customDef"/);
+  assert.equal(autoPrompt.includes('CoolAir'), false);
+  assert.equal(autoPrompt.includes('Scholarship Appeal'), false);
+});
+
+test('buildUnderstandUserPrompt deduplicates identical brief/segment and stays under token budget', () => {
+  const promptText = 'વાળાએ મને એમ કીધું કે તમારું payment આવ્યું નથી પણ proof છે.';
+  const oversizedDoc = 'Payment reference line 12345. '.repeat(10_000);
+
+  const built = buildUnderstandUserPrompt({
+    docTypeId: 'billing_dispute',
+    customBrief: promptText,
+    segments: [{ id: 'seg_1', text: promptText, lang: 'gu-IN' }],
+    docs: [{ id: 'doc_1', name: 'unnamed (1).jpg', markdown: oversizedDoc }],
+    inputLang: 'gu-IN',
+    maxPromptTokens: 12_000,
+  });
+
+  // Single occurrence of the duplicated prompt text
+  assert.equal(built.split(promptText).length - 1, 1);
+  assert.ok(estimateTokens(built) <= 12_000, `Expected <= 12000 tokens, got ${estimateTokens(built)}`);
+});
+
+test('buildDraftPrompt keeps only active layout rule and deduplicates matching brief', () => {
+  const { systemPrompt, userPrompt } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c1',
+      docType: 'billing_dispute',
+      docTypeSource: 'user',
+      params: {},
+      inputLang: 'gu-IN',
+      segments: [{ id: 's1', startMs: 0, endMs: 0, text: 'Same brief text', lang: 'gu-IN' }],
+      customBrief: 'Same brief text',
+      evidence: [],
+      docs: [],
+      facts: [],
+      missing: [],
+      contacts: [],
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'formal' },
+    params: {},
+    today: '2026-11-28',
+  });
+
+  assert.equal(systemPrompt.includes("Layout 'verse'"), false);
+  assert.equal(systemPrompt.includes('Chief Minister'), false);
+  assert.equal(userPrompt.split('Same brief text').length - 1, 1);
+  assert.match(systemPrompt, /Never copy or infer the recipient's city or address from the sender's residential address/);
+});
+
+test('buildUnderstandSystemPrompt treats template fields as hints and keeps question count model-driven', () => {
+  const autoPrompt = buildUnderstandSystemPrompt({ docTypeId: 'auto' });
+  const focusedPrompt = buildUnderstandSystemPrompt({ docTypeId: 'grievance' });
+
+  assert.equal(autoPrompt.includes('req:['), false, 'Auto catalog should not force checklist fields');
+  assert.equal(autoPrompt.includes('at most 2'), false, 'Should not hardcode a 2-question limit');
+  assert.match(focusedPrompt, /Typical context fields/);
+  assert.match(focusedPrompt, /Situation-Aware/);
+});
+
+test('buildDraftPrompt enforces document voice without echoing edit commands', () => {
+  const { systemPrompt, userPrompt } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c_edit',
+      docType: 'formal_application',
+      docTypeSource: 'auto',
+      params: {},
+      inputLang: 'en-IN',
+      segments: [],
+      customBrief: 'Original brief',
+      evidence: [],
+      docs: [],
+      facts: [
+        { key: 'name', label: 'Name', value: 'Harsh', evidenceIds: [], confidence: 1, status: 'extracted' },
+      ],
+      missing: [],
+      contacts: [],
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'formal' },
+    params: {},
+    today: '2026-11-28',
+    instruction: 'Update MIS number to 112415076 and set date to 30 December 2026',
+    currentDraft: {
+      caseId: 'c_edit',
+      version: 1,
+      lang: 'en-IN',
+      docType: 'formal_application',
+      layout: 'letter',
+      tone: { id: 'formal' },
+      blocks: [
+        { id: 'b1', role: 'date', text: '2026-11-28', evidenceIds: [], grounding: 'verified' },
+        { id: 'b2', role: 'body', text: 'Requesting late registration.', evidenceIds: [], grounding: 'verified' },
+      ],
+    },
+  });
+
+  assert.match(systemPrompt, /NEVER copy or paraphrase meta-commands/);
+  assert.match(systemPrompt, /Default Date \(use unless user specifies another date\)/);
+  assert.match(userPrompt, /APPLY THE EDIT INSTRUCTION/);
+  assert.match(userPrompt, /direction to follow, NOT prose to copy/);
+  assert.equal(userPrompt.includes('USER BRIEF: "Original brief"'), false);
 });

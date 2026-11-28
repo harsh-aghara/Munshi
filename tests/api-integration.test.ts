@@ -18,6 +18,8 @@ import { POST as ttsPost } from '../src/app/api/tts/route.ts';
 import { GET as visionStatusGet } from '../src/app/api/vision/status/route.ts';
 import { POST as sttPost } from '../src/app/api/stt/route.ts';
 import { checkRateLimit, checkDailyLimit } from '../src/server/rate-limit.ts';
+import { estimateTokens } from '../src/server/text-budget.ts';
+import { planWebSearch } from '../src/server/search/planner.ts';
 
 function createRequest(
   url: string,
@@ -395,6 +397,293 @@ test('POST /api/tts validates supported languages and returns audio chunks', asy
       assert.equal(validRes.status, 200);
       const validData = await validRes.json();
       assert.deepEqual(validData.audios, ['UklGRg==']);
+    },
+  );
+});
+
+// ── 7. Context Budget & Search Planner Regression Tests ──────────────────────
+
+test('POST /api/understand bounds oversized OCR base64/text payload within 32K context window', async () => {
+  const hugeBase64Doc = [
+    'Receipt #HS-901 Amount ₹4,500 paid on 2026-11-20.',
+    `![payment](data:image/jpeg;base64,${'C'.repeat(200_000)})`,
+    'Details '.repeat(12_000),
+    'Transaction ID: TXN998877',
+  ].join('\n');
+
+  let observedPromptTokens = 0;
+  let callCount = 0;
+
+  await withMockFetch(
+    async (_url, init) => {
+      callCount++;
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        messages?: Array<{ content: string }>;
+        max_tokens?: number;
+      };
+
+      // First call is planWebSearch
+      if (callCount === 1) {
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ needsSearch: false, queries: [] }) } }],
+        });
+      }
+
+      const totalMsgTokens = (body.messages || []).reduce(
+        (sum, m) => sum + estimateTokens(m.content),
+        0,
+      );
+      observedPromptTokens = totalMsgTokens;
+      assert.ok(
+        totalMsgTokens + (body.max_tokens || 2048) <= 32_000,
+        `Prompt (${totalMsgTokens}) + max_tokens exceeded 32K window`,
+      );
+
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                detectedDocTypeId: 'billing_dispute',
+                docTypeConfidence: 0.96,
+                extractedFacts: [
+                  {
+                    key: 'amount',
+                    label: 'Amount',
+                    value: '₹4,500',
+                    evidenceSnippet: '₹4,500',
+                    confidence: 0.95,
+                    status: 'extracted',
+                  },
+                ],
+                missingFacts: [],
+              }),
+            },
+          },
+        ],
+      });
+    },
+    async () => {
+      const promptText = 'Hair Smart India-ને payment proof વિશે email લખો.';
+      const req = createRequest('http://localhost:3000/api/understand', 'POST', {
+        docTypeId: 'billing_dispute',
+        customBrief: promptText,
+        segments: [{ id: 'seg_1', startMs: 0, endMs: 0, text: promptText, lang: 'gu-IN' }],
+        docs: [{ id: 'doc_1', name: 'unnamed (1).jpg', pages: 1, markdown: hugeBase64Doc }],
+        inputLang: 'gu-IN',
+      });
+
+      const res = await understandPost(req);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.docType, 'billing_dispute');
+      assert.ok(observedPromptTokens > 0 && observedPromptTokens < 30_000);
+      assert.equal(data.docs[0].markdown.includes('CCCC'), false);
+    },
+  );
+});
+
+test('planWebSearch skips creative doc types and respects explicit needsSearch=false', async () => {
+  let fetchCalled = false;
+  await withMockFetch(
+    async () => {
+      fetchCalled = true;
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ needsSearch: false, queries: [] }) } }],
+      });
+    },
+    async () => {
+      const creativePlan = await planWebSearch('Write a monsoon poem about rain', {
+        docTypeId: 'poem',
+      });
+      assert.equal(creativePlan.needsSearch, false);
+      assert.equal(fetchCalled, false, 'Creative non-recipient doc type should skip planner LLM call');
+
+      const letterPlan = await planWebSearch('complaint office issue', {
+        docTypeId: 'billing_dispute',
+      });
+      assert.equal(fetchCalled, true);
+      assert.equal(letterPlan.needsSearch, false);
+      assert.deepEqual(letterPlan.queries, []);
+    },
+  );
+});
+
+test('POST /api/understand respects auto classification, model-decided missingFacts count, and preserves answered facts', async () => {
+  let callIndex = 0;
+
+  await withMockFetch(
+    async () => {
+      callIndex++;
+      if (callIndex === 1) {
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ needsSearch: false, queries: [] }) } }],
+        });
+      }
+
+      if (callIndex === 2) {
+        // Round 0: auto-detect formal_application and ask 3 situation-specific questions (not capped at 2)
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  detectedDocTypeId: 'formal_application',
+                  docTypeConfidence: 0.95,
+                  extractedFacts: [
+                    {
+                      key: 'applicantName',
+                      label: 'Name',
+                      value: 'Harsh Aghara',
+                      evidenceSnippet: 'Harsh Aghara',
+                      confidence: 0.98,
+                      status: 'extracted',
+                    },
+                  ],
+                  missingFacts: [
+                    { key: 'rollNumber', label: 'Roll No', question: 'What is your Roll Number?', required: false },
+                    { key: 'semester', label: 'Semester', question: 'Which semester?', required: false },
+                    { key: 'resumeDate', label: 'Date', question: 'When will you resume?', required: false },
+                  ],
+                }),
+              },
+            },
+          ],
+        });
+      }
+
+      if (callIndex === 3) {
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ needsSearch: false, queries: [] }) } }],
+        });
+      }
+
+      // Round 1: answer provided via answers record; verify answered facts & previousCase facts are preserved
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                detectedDocTypeId: 'formal_application',
+                docTypeConfidence: 0.96,
+                extractedFacts: [
+                  {
+                    key: 'rollNumber',
+                    label: 'Roll No',
+                    value: '2024CSE042',
+                    evidenceSnippet: '2024CSE042',
+                    confidence: 0.99,
+                    status: 'confirmed',
+                  },
+                ],
+                missingFacts: [
+                  { key: 'rollNumber', label: 'Roll No', question: 'What is your Roll Number?', required: false },
+                ],
+              }),
+            },
+          },
+        ],
+      });
+    },
+    async () => {
+      const round0Req = createRequest('http://localhost:3000/api/understand', 'POST', {
+        docTypeId: 'auto',
+        customBrief: 'My name is Harsh Aghara. Write a letter to my CSE HOD for late semester registration.',
+        segments: [],
+        docs: [],
+        inputLang: 'en-IN',
+      });
+
+      const round0Res = await understandPost(round0Req);
+      assert.equal(round0Res.status, 200);
+      const round0Case = await round0Res.json();
+
+      assert.equal(round0Case.docType, 'formal_application');
+      assert.equal(round0Case.docTypeSource, 'auto');
+      assert.equal(round0Case.facts.length, 1);
+      assert.equal(round0Case.facts[0].key, 'applicantName');
+      assert.equal(round0Case.missing.length, 3, 'All 3 model-selected questions should be preserved');
+
+      const round1Req = createRequest('http://localhost:3000/api/understand', 'POST', {
+        docTypeId: round0Case.docType,
+        customBrief: round0Case.customBrief,
+        segments: round0Case.segments,
+        docs: round0Case.docs,
+        inputLang: round0Case.inputLang,
+        previousCase: round0Case,
+        answers: { rollNumber: '2024CSE042' },
+      });
+
+      const round1Res = await understandPost(round1Req);
+      assert.equal(round1Res.status, 200);
+      const round1Case = await round1Res.json();
+
+      assert.equal(round1Case.facts.some((f: { key: string; value: string }) => f.key === 'applicantName' && f.value === 'Harsh Aghara'), true);
+      assert.equal(round1Case.facts.some((f: { key: string; value: string }) => f.key === 'rollNumber' && f.value === '2024CSE042'), true);
+      assert.equal(round1Case.missing.length, 0, 'Already-answered keys should not be re-asked');
+    },
+  );
+});
+
+test('POST /api/draft verifies new identifiers/dates introduced via edit instruction', async () => {
+  await withMockFetch(
+    async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                blocks: [
+                  { role: 'date', text: '30 December 2026' },
+                  { role: 'body', text: 'My MIS number is 112415076. Kindly approve my late registration.' },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    async () => {
+      const req = createRequest('http://localhost:3000/api/draft', 'POST', {
+        case: {
+          caseId: 'case_edit_1',
+          docType: 'formal_application',
+          docTypeSource: 'auto',
+          params: {},
+          inputLang: 'en-IN',
+          segments: [],
+          evidence: [],
+          docs: [],
+          facts: [],
+          missing: [],
+          contacts: [],
+          round: 0,
+        },
+        letterLang: 'en-IN',
+        tone: { id: 'formal' },
+        params: {},
+        today: '2026-11-28',
+        instruction: 'Change date to 30 December 2026 and include MIS number 112415076',
+        currentDraft: {
+          caseId: 'case_edit_1',
+          version: 1,
+          lang: 'en-IN',
+          docType: 'formal_application',
+          layout: 'letter',
+          tone: { id: 'formal' },
+          blocks: [
+            { id: 'b1', role: 'date', text: '2026-11-28', evidenceIds: [], grounding: 'verified' },
+            { id: 'b2', role: 'body', text: 'Kindly approve my late registration.', evidenceIds: [], grounding: 'verified' },
+          ],
+        },
+      });
+
+      const res = await draftPost(req);
+      assert.equal(res.status, 200);
+      const frames = (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
+      const doneFrame = frames.find((f) => f.type === 'done');
+      assert.ok(doneFrame);
+      assert.equal(doneFrame.draft.blocks[0].grounding, 'verified');
+      assert.equal(doneFrame.draft.blocks[1].grounding, 'verified');
     },
   );
 });
