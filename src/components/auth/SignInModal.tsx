@@ -1,32 +1,79 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { signIn } from '@/lib/auth-client';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { LogIn, AlertCircle } from 'lucide-react';
 
+const SIGN_IN_TIMEOUT_MS = 10_000;
+
 export const SignInModal: React.FC = () => {
   const { showSignInModal, setShowSignInModal } = useMunshiStore();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPendingTimeout = () => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!showSignInModal) {
+      clearPendingTimeout();
+      setIsLoading(false);
+      setErrorMsg(null);
+      return;
+    }
+
+    // Reset spinner if the user navigates Back from Google's account chooser (bfcache restore)
+    const handlePageShow = () => {
+      clearPendingTimeout();
+      setIsLoading(false);
+    };
+
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+      clearPendingTimeout();
+    };
+  }, [showSignInModal]);
 
   if (!showSignInModal) return null;
+
+  const handleClose = () => {
+    clearPendingTimeout();
+    setIsLoading(false);
+    setErrorMsg(null);
+    setShowSignInModal(false);
+  };
 
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     setIsLoading(true);
+    clearPendingTimeout();
+
+    timeoutRef.current = setTimeout(() => {
+      setIsLoading(false);
+      setErrorMsg('Sign-in timed out or was cancelled. Please try again.');
+    }, SIGN_IN_TIMEOUT_MS);
+
     try {
       const res = await signIn.social({
         provider: 'google',
         callbackURL: typeof window !== 'undefined' ? window.location.pathname : '/',
       });
       if (res?.error) {
+        clearPendingTimeout();
         setErrorMsg(res.error.message || 'Could not start Google sign-in.');
         setIsLoading(false);
       }
     } catch (err) {
+      clearPendingTimeout();
       setErrorMsg(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
       setIsLoading(false);
     }
@@ -35,9 +82,7 @@ export const SignInModal: React.FC = () => {
   return (
     <Dialog
       open={showSignInModal}
-      onClose={() => {
-        if (!isLoading) setShowSignInModal(false);
-      }}
+      onClose={handleClose}
       maxWidth="sm"
       title="Sign in to Munshi"
       description="Sign in to draft documents, use voice dictation or OCR, and sync your saved drafts across devices."
