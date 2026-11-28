@@ -1,19 +1,23 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
-import { getSavedDocuments, type SavedDocument } from '@/lib/documents-storage';
 import { t } from '@/lib/i18n';
+import { ROUTES } from '@/lib/routes';
 import { PenTool, PenLine, FileText, Clock, ArrowRight } from 'lucide-react';
 
 export const EditorEmptyState: React.FC = () => {
-  const { prefs, resetNewCase, setActiveView, openSavedDraft } = useMunshiStore();
-  const [savedDocs, setSavedDocs] = useState<SavedDocument[]>([]);
+  const router = useRouter();
+  const {
+    prefs,
+    authStatus,
+    savedCases,
+    resetNewCase,
+  } = useMunshiStore();
 
-  useEffect(() => {
-    setSavedDocs(getSavedDocuments());
-  }, []);
+  const recentDocs = authStatus === 'authenticated' ? savedCases : [];
 
   return (
     <div className="w-full max-w-xl mx-auto flex-1 flex flex-col items-center justify-center text-center px-4 py-2 animate-in fade-in duration-200">
@@ -34,7 +38,7 @@ export const EditorEmptyState: React.FC = () => {
           type="button"
           onClick={() => {
             resetNewCase();
-            setActiveView('home');
+            router.push(ROUTES.home);
           }}
           className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-munshi-accent text-white font-medium text-xs sm:text-sm hover:bg-munshi-accent-strong transition-all cursor-pointer shadow-xs active:scale-[0.98]"
         >
@@ -43,7 +47,7 @@ export const EditorEmptyState: React.FC = () => {
         </button>
       </div>
 
-      {savedDocs.length > 0 && (
+      {recentDocs.length > 0 && (
         <div className="w-full mt-6 pt-5 border-t border-munshi-border/80 text-left">
           <div className="flex items-center justify-between mb-3 px-0.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-munshi-muted flex items-center gap-1.5">
@@ -51,17 +55,17 @@ export const EditorEmptyState: React.FC = () => {
               <span>Pick up a recent draft</span>
             </span>
             <span className="text-[11px] text-munshi-muted font-mono">
-              {savedDocs.length} saved
+              {recentDocs.length} saved
             </span>
           </div>
 
           <div className="space-y-2">
-            {savedDocs.slice(0, 3).map((doc) => {
+            {recentDocs.slice(0, 3).map((doc) => {
               const docTypeDef = getDocTypeById(doc.docType);
               return (
                 <div
                   key={doc.id}
-                  onClick={() => openSavedDraft(doc)}
+                  onClick={() => router.push(ROUTES.draft(doc.id))}
                   className="flex items-center justify-between p-3 rounded-xl border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle transition-all cursor-pointer group shadow-2xs hover:border-munshi-accent/40"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
