@@ -10,6 +10,11 @@ import {
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
 import { getLanguage } from '@/config/languages';
+import {
+  estimateTokens,
+  fitTextToTokenBudget,
+  getModelContextWindow,
+} from '../text-budget';
 import { z } from 'zod';
 
 export const DraftLlmOutputSchema = z.object({
@@ -68,40 +73,40 @@ export function buildDraftPrompt(options: {
     documentLang: letterLang,
   });
 
-  const systemPrompt = `You are Munshi's Master Scribe and Drafting Engine.
+  const layoutRule =
+    layout === 'email'
+      ? "Layout 'email': output subject, salutation, body, closing; omit postal address headers."
+      : layout === 'letter'
+        ? "Layout 'letter': output sender, date, recipient, subject, salutation, body, closing, and enclosures as needed."
+        : layout === 'verse'
+          ? "Layout 'verse': output title, stanza blocks (preserving line breaks), and closing as needed."
+          : "Layout 'prose': output title, heading, and body blocks.";
 
-TARGET DOCUMENT LANGUAGE SPECIFICATION:
-- Target Language: ${targetLangLabel} (code: "${letterLang}")
-- Target Script: ${targetLangScript}
-- CRITICAL MANDATORY LANGUAGE INSTRUCTION:
-  You MUST compose EVERY block of the output document strictly in ${targetLangLabel} using the ${targetLangScript} script.
-  Even if the user spoke in another language (e.g. ${inputLangLabel}), or if the extracted facts, notes, transcripts, or uploaded files are in Gujarati, Hindi, Marathi, etc., you MUST TRANSLATE and draft the complete document in ${targetLangLabel}.
-  Do NOT leave any block text in the source input language if the target language is different.
+  const systemPrompt = `You are Munshi's Drafting Engine.
 
-DOCUMENT CONFIGURATION:
-- Writing Type: "${caseState.docType}"
-- Target Layout: "${layout}" (letter, email, prose, or verse)
-- Required Skeleton of Block Roles in order: [${skeleton.join(', ')}]
-- Today's Date: "${today}"
+TARGET LANGUAGE: ${targetLangLabel} ("${letterLang}", ${targetLangScript} script).
+Write EVERY block strictly in ${targetLangLabel} using ${targetLangScript} script, translating meaning from ${inputLangLabel} or source notes while keeping numbers, dates, IDs, and amounts exact.
 
+CONFIGURATION:
+- Type: "${caseState.docType}" | Layout: "${layout}" | Roles order: [${skeleton.join(', ')}] | Default Date (use unless user specifies another date): "${today}"
+- ${layoutRule}
 ${toneInstruction}
 
-IMPORTANT RULES:
-1. Target Language Strictness: Every block (sender, recipient, subject, salutation, body, closing, enclosures) MUST be composed in ${targetLangLabel}.
-2. Strict Fidelity to Facts: Never invent unverified facts, phone numbers, email addresses, or amounts. Accurately translate and express established facts in ${targetLangLabel} while preserving numbers, dates, references, and amounts exactly.
-3. Layout & Recipient Rules:
-   - For 'email' layout: include 'subject', 'salutation', 'body', 'closing'. Do NOT include postal address headers.
-   - For 'letter' layout: include formal 'sender', 'date', 'recipient', 'subject', 'salutation', 'body', 'closing', 'enclosures' as required.
-   - For recipient block: Always format the recipient with the verified official organization/office, department, and location. Never use colloquial or mistaken designations (e.g. use official designations like Chief Minister / CMO rather than mistaken titles). Include verified contact emails if provided in the RECIPIENT & VERIFIED CONTACT DETAILS.
-   - For 'verse' layout: format each 'stanza' block with line breaks intact.
-   - For 'prose' layout: format into 'title', 'heading', and 'body' blocks.
-4. Tone Invariant: If adjusting tone or editing, maintain every number, date, and fact exactly as originally established.
-5. Output Format: Return ONLY a valid JSON object matching the schema: { "blocks": [ { "role": "...", "text": "...", "evidenceSnippet": "..." } ] }`;
+RULES:
+1. Document Voice (Never Echo Commands): Write strictly in the document's own finished, natural voice (e.g., first-person applicant/sender for letters/applications). Treat briefs, transcripts, and edit instructions strictly as directions ABOUT what to write or change—NEVER copy or paraphrase meta-commands (such as "should be updated to", "update X to Y", "change the date", "put X in enclosures", "write that...") into the prose. Integrate details organically into the right block (e.g., 'date', 'sender', 'recipient', 'subject', 'body', 'enclosures').
+2. Grounding & Relevance: Rely only on established facts, source inputs, edit instructions, and verified contacts. Never invent phone numbers, emails, IDs, dates, or amounts, and include only details relevant to this document's purpose.
+3. Recipient & Enclosures: Format recipient using only verified or explicitly stated organization, department, location, and contact details. Never copy or infer the recipient's city or address from the sender's residential address; omit unknown location lines. Include an 'enclosures' block only when documents are attached or explicitly referenced as enclosed.
+4. Return ONLY valid JSON: { "blocks": [{ "role": string, "text": string, "evidenceSnippet"?: string }] }`;
 
   const userParts: string[] = [];
 
   if (instruction && currentDraft) {
-    userParts.push(`USER EDIT INSTRUCTION: "${instruction}"`);
+    userParts.push(
+      `TASK: APPLY THE EDIT INSTRUCTION BELOW TO THE CURRENT DRAFT IN ${targetLangLabel.toUpperCase()}.
+- Edit only the blocks relevant to the instruction (e.g., update the 'date' block if a date is given, update 'sender'/'enclosures' directly, or rewrite affected sentences in 'body' in natural first-person prose).
+- Preserve all locked blocks verbatim and keep unaffected blocks intact.`,
+    );
+    userParts.push(`USER EDIT INSTRUCTION (direction to follow, NOT prose to copy): "${instruction}"`);
     userParts.push(`CURRENT DRAFT TO EDIT (Target Language: ${targetLangLabel}):`);
     currentDraft.blocks.forEach((b) => {
       userParts.push(`- Role: ${b.role} (Locked: ${b.locked || false})\n  Text: "${b.text}"`);
@@ -154,20 +159,35 @@ IMPORTANT RULES:
     userParts.push(recipientDetails.join('\n'));
   }
 
-  // Supply speech / document excerpts
-  if (caseState.segments.length > 0) {
-    userParts.push(`USER SPEECH TRANSCRIPTS (Spoken in ${inputLangLabel}):`);
-    caseState.segments.forEach((s) => userParts.push(`"${s.text}"`));
+  // Supply speech / document excerpts on initial/full rewrite (or when no structured facts exist)
+  if (!(instruction && currentDraft && caseState.facts.length > 0)) {
+    const segTextJoined = caseState.segments.map((s) => s.text.trim()).filter(Boolean).join('\n');
+    const briefTrimmed = (caseState.customBrief || '').trim();
+    const dedupedSpeech =
+      segTextJoined && briefTrimmed && segTextJoined === briefTrimmed ? '' : segTextJoined;
+
+    if (dedupedSpeech) {
+      userParts.push(`USER SPEECH TRANSCRIPTS (Spoken in ${inputLangLabel}):\n"${dedupedSpeech}"`);
+    }
+
+    if (briefTrimmed) {
+      userParts.push(`USER BRIEF: "${briefTrimmed}"`);
+    }
   }
 
-  if (caseState.customBrief) {
-    userParts.push(`USER BRIEF: "${caseState.customBrief}"`);
-  }
+  userParts.push(
+    instruction && currentDraft
+      ? `Apply the edit instruction cleanly to the draft blocks in ${targetLangLabel} using natural finished document prose (never echoing command phrasing) and return JSON.`
+      : `Generate the complete draft blocks in ${targetLangLabel} now and return JSON.`,
+  );
 
-  userParts.push(`Generate the complete draft blocks in ${targetLangLabel} now and return JSON.`);
+  const maxUserTokens = Math.max(
+    2_000,
+    getModelContextWindow() - 4_096 - 1_500 - estimateTokens(systemPrompt),
+  );
 
   return {
     systemPrompt,
-    userPrompt: userParts.join('\n\n'),
+    userPrompt: fitTextToTokenBudget(userParts.join('\n\n'), maxUserTokens),
   };
 }

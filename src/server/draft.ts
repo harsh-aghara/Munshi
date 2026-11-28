@@ -17,6 +17,7 @@ import {
   BlockRoleSchema,
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
+import { verifyEvidenceSnippet } from './extract';
 import { verifyBlockGrounding, ensureDisclaimerBlock } from './grounding';
 
 function extractStreamingBlockRole(jsonBuffer: string): {
@@ -109,7 +110,10 @@ export async function streamGenerateDraft(
   const recipientText = caseState.recipientHint
     ? `${caseState.recipientHint.org} ${caseState.recipientHint.dept || ''} ${caseState.recipientHint.location || ''}`
     : '';
-  const sourceText = `${caseState.segments.map((s) => s.text).join(' ')} ${caseState.docs.map((d) => d.markdown).join(' ')} ${contactText} ${recipientText}`;
+  const currentDraftText = currentDraft
+    ? currentDraft.blocks.map((b) => b.text).join(' ')
+    : '';
+  const sourceText = `${caseState.customBrief || ''} ${instruction || ''} ${currentDraftText} ${caseState.segments.map((s) => s.text).join(' ')} ${caseState.docs.map((d) => d.markdown).join(' ')} ${contactText} ${recipientText}`;
   const userFactValues = caseState.facts.map((f) => f.value);
 
   // Assemble and verify draft blocks, streaming each block as it completes
@@ -125,16 +129,30 @@ export async function streamGenerateDraft(
     onEvent({ type: 'stage', stage: 'verifying', role: rawBlock.role });
     const blockId = `blk_${Date.now()}_${i + 1}`;
 
-    // Link evidence if snippet was returned
+    // Link evidence if snippet was returned (normalize whitespace for resilient matching)
     const evidenceIds: string[] = [];
     if (rawBlock.evidenceSnippet) {
-      const matchingEv = caseState.evidence.find(
-        (e) =>
-          e.snippet.toLowerCase() ===
-          rawBlock.evidenceSnippet?.toLowerCase().trim(),
-      );
+      const cleanRawSnippet = rawBlock.evidenceSnippet.replace(/\s+/g, ' ').trim().toLowerCase();
+      const matchingEv = caseState.evidence.find((e) => {
+        const cleanEvSnippet = e.snippet.replace(/\s+/g, ' ').trim().toLowerCase();
+        return (
+          cleanEvSnippet === cleanRawSnippet ||
+          cleanEvSnippet.includes(cleanRawSnippet) ||
+          cleanRawSnippet.includes(cleanEvSnippet)
+        );
+      });
       if (matchingEv) {
         evidenceIds.push(matchingEv.id);
+      } else if (verifyEvidenceSnippet(rawBlock.evidenceSnippet, sourceText)) {
+        evidenceIds.push('ev_source');
+      }
+    }
+    if (evidenceIds.length === 0 && instruction && currentDraft) {
+      const priorBlock = currentDraft.blocks.find((b) => b.role === rawBlock.role);
+      if (priorBlock?.evidenceIds?.length) {
+        evidenceIds.push(...priorBlock.evidenceIds);
+      } else if (priorBlock?.grounding === 'verified') {
+        evidenceIds.push('ev_user_edit');
       }
     }
 
