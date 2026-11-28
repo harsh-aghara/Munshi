@@ -28,6 +28,11 @@ export const auth = betterAuth({
   account: {
     encryptOAuthTokens: true,
   },
+  advanced: {
+    ipAddress: {
+      ipAddressHeaders: ['x-forwarded-for', 'x-real-ip'],
+    },
+  },
 });
 
 export type AuthInstance = typeof auth;
