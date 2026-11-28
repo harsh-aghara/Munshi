@@ -220,7 +220,7 @@ html.dark body {
   }
 }
 
-/* Print CSS according to PRD FE-18 & Design Spec */
+/* Print stylesheet for A4 document output */
 @media print {
   body {
     background: white !important;

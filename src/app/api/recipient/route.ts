@@ -1,5 +1,5 @@
 /**
- * Recipient lookup route (BE-17).
+ * Recipient lookup route.
  * Implements ambiguity checking, SSRF-safe fetch, regex address extraction, and MX checks.
  */
 import { apiHandler } from '@/server/middleware';

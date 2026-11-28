@@ -290,7 +290,7 @@ export const CustomTypeBuilder: React.FC = () => {
           </div>
         </div>
 
-        {/* Step 2: Proposed Structure Review (PRD FE-26) */}
+        {/* Step 2: Proposed Structure Review */}
         {proposedDef && (
           <div className="mt-6 space-y-4 border-t border-slate-100 pt-4 animate-in fade-in">
             <div className="flex items-center justify-between">

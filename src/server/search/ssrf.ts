@@ -1,5 +1,5 @@
 /**
- * SSRF-safe fetcher and IP validator (BE-17, PRD Section 9, PRD Section 12).
+ * SSRF-safe fetcher and IP validator.
  * - Public IPs only (checked after DNS resolution and for every redirect)
  * - Blocks RFC 1918 private ranges, loopback, link-local, cloud metadata
  * - http / https only

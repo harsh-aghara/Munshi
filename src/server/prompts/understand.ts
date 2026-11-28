@@ -1,5 +1,5 @@
 /**
- * Prompt builders for understanding, classification, and fact extraction (BE-9, BE-11).
+ * Prompt builders for understanding, classification, and fact extraction.
  */
 import { docTypes } from '@/config/doctypes';
 import { getLanguage } from '@/config/languages';

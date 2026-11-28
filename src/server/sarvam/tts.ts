@@ -1,5 +1,5 @@
 /**
- * Typed Sarvam TTS wrapper (BE-1, BE-16).
+ * Typed Sarvam TTS wrapper.
  * Model: Bulbul v3.
  * Chunks text to stay within upstream limits and returns combined or chunked audio.
  */

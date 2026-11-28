@@ -1,5 +1,5 @@
 /**
- * Document reading and Vision wrapper (BE-1, BE-7, BE-8).
+ * Document reading and Vision wrapper.
  * - Validates file types by magic bytes (PDF, PNG, JPG)
  * - Page count limits (at most 10 pages)
  * - Runs Sarvam Vision / OCR
@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 export type AllowedFileType = 'pdf' | 'png' | 'jpeg';
 
 /**
- * Validates file magic bytes (BE-3).
+ * Validates file magic bytes against supported binary signatures.
  */
 export function validateFileMagic(buffer: Uint8Array): AllowedFileType {
   if (buffer.length < 4) {

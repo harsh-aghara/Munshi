@@ -1,5 +1,5 @@
 /**
- * Draft generation and streaming route (BE-12, BE-13).
+ * Draft generation and streaming route.
  * Streams DraftEvent objects over a ReadableStream in NDJSON format.
  */
 import { apiHandler } from '@/server/middleware';

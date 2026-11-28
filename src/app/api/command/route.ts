@@ -1,5 +1,5 @@
 /**
- * Command routing route (BE-14).
+ * Command routing route.
  * Classifies user intent and returns structured action payloads.
  */
 import { apiHandler } from '@/server/middleware';

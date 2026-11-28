@@ -1,5 +1,5 @@
 /**
- * Universal Web Search & Entity Resolution Planner (PRD Section 9, BE-17).
+ * Universal Web Search & Entity Resolution Planner.
  * Dynamically plans factual web search queries to ground user input, verify real-world
  * events, and resolve official authorities and contacts without hardcoding.
  */

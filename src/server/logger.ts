@@ -1,5 +1,5 @@
 /**
- * Structured JSON logging (BE-4).
+ * Structured JSON logging.
  * Logs never contain transcript, document text, drafts, custom briefs, addresses, or audio.
  */
 

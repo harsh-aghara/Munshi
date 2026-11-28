@@ -1,5 +1,5 @@
 /**
- * Sarvam capability probe script (BE-2).
+ * Sarvam capability probe script.
  * Probes candidate languages against STT, TTS, Translate, and LLM endpoints.
  * Usage: node --experimental-strip-types scripts/probe-sarvam.ts
  */
@@ -52,7 +52,7 @@ async function probeEndpoint(
 
 async function runProbe() {
   console.log('='.repeat(70));
-  console.log('Munshi — Sarvam Capability Probe (BE-2)');
+  console.log('Munshi — Sarvam Capability Probe');
   console.log('='.repeat(70));
   console.log(`Probing ${languages.length} configured languages against Sarvam APIs...\n`);
 

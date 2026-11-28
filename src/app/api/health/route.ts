@@ -1,5 +1,5 @@
 /**
- * Health check route (PRD Section 8).
+ * Health check route.
  * Accessible without access code.
  */
 export async function GET() {

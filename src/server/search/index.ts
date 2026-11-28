@@ -1,5 +1,5 @@
 /**
- * Recipient search and lookup pipeline (BE-17, PRD Section 9).
+ * Recipient search and lookup pipeline.
  * - Ambiguity detection (returns needs_clarification)
  * - Search query formulation
  * - Search API adapter (Tavily, Serper, Brave)
@@ -368,7 +368,7 @@ export async function lookupRecipient(
   const norm = normalizeRecipientQuery(rawOrg);
   const org = norm.wasNormalized ? norm.normalized : rawOrg;
 
-  // 1. Ambiguity detection (PRD Step 1)
+  // 1. Ambiguity detection
   // If org is overly generic or location is missing for branch-dependent entities
   const genericOrgWords = ['bank', 'police', 'hospital', 'college', 'school', 'electricity', 'water'];
   const isGenericOrg =

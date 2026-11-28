@@ -1,5 +1,5 @@
 /**
- * Pure extraction logic for documents and text (BE-8, PRD Section 12).
+ * Pure extraction logic for documents and text.
  * - OCR normalization (0/O, 1/l, spaces around @ and .)
  * - Email regex matching
  * - Portal URL and phone extraction
@@ -140,7 +140,7 @@ export function extractContactsFromText(
 /**
  * Verifies whether an evidence snippet appears verbatim (whitespace-normalized)
  * in the source document or transcript text.
- * If not verbatim, returns false (PRD BE-8 rule: dropped or unverified).
+ * If not verbatim, returns false so ungrounded facts are dropped or marked unverified.
  */
 export function verifyEvidenceSnippet(
   snippet: string,

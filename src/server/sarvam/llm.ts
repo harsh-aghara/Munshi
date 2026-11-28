@@ -1,5 +1,5 @@
 /**
- * Typed Sarvam LLM wrapper with safety and schema validation (BE-1, BE-5).
+ * Typed Sarvam LLM wrapper with safety and schema validation.
  * - Delimited untrusted data
  * - JSON schema validation with 1 retry on malformed output
  * - Clean error mapping to LLM_INVALID_OUTPUT

@@ -1,5 +1,5 @@
 /**
- * Grounding policies and disclaimer enforcement (BE-13, PRD Section 5.2, Section 12).
+ * Grounding policies and disclaimer enforcement.
  * - strict: Every block must cite evidence; every number/id/date must match source.
  * - facts: Every user number/id/name must be preserved; foreign numbers/ids flagged unverified.
  * - creative: Invented text allowed; real emails, phone numbers, or account numbers flagged unverified.

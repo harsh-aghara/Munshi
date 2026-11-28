@@ -1,5 +1,5 @@
 /**
- * Translation route (BE-15).
+ * Translation route.
  * Translates draft block by block, verifying identifier preservation and keeping disclaimer.
  */
 import { apiHandler } from '@/server/middleware';

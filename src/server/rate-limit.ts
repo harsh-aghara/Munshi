@@ -1,5 +1,5 @@
 /**
- * Rate limiter with in-memory and Upstash Redis backends (BE-3).
+ * Rate limiter with in-memory and Upstash Redis backends.
  * Tracks per-IP: request count, Vision pages, STT minutes, lookups.
  */
 

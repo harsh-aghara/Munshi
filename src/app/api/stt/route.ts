@@ -1,5 +1,5 @@
 /**
- * Speech to Text route (BE-6).
+ * Speech to Text route.
  * Accepts FormData with audio blob and lang code (or 'auto').
  * Returns timestamped Segment[].
  */

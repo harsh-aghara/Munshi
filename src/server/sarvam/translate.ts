@@ -1,5 +1,5 @@
 /**
- * Typed Sarvam Translation wrapper (BE-1, BE-15).
+ * Typed Sarvam Translation wrapper.
  * Model: Mayura / Sarvam-Translate.
  * - Translates block by block preserving evidenceIds and block alignment
  * - Checks for preservation of identifiers and numbers; flags unverified if lost

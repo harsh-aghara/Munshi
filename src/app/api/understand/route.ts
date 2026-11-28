@@ -1,5 +1,5 @@
 /**
- * Understand route (BE-9, BE-11).
+ * Understand route.
  * Extracts facts, verifies evidence, flags conflicts/corrections, classifies doctype.
  */
 import { apiHandler } from '@/server/middleware';

@@ -1,5 +1,5 @@
 /**
- * Language configuration (BE-2, NFR-3).
+ * Language configuration.
  * Shared between backend and frontend. Contains no secrets.
  */
 

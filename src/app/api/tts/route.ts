@@ -1,5 +1,5 @@
 /**
- * Text to Speech route (BE-16).
+ * Text to Speech route.
  * Model: Bulbul v3.
  * Returns array of base64 audio WAV chunks for sequential playback.
  */

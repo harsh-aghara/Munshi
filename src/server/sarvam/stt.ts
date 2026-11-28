@@ -1,5 +1,5 @@
 /**
- * Typed Sarvam STT wrapper (BE-1, BE-6).
+ * Typed Sarvam STT wrapper.
  * Handles audio transcription using Saaras model.
  * Returns timestamped Segment[].
  */

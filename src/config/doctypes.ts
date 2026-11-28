@@ -1,5 +1,5 @@
 /**
- * Writing-type registry (BE-10, BE-11, NFR-3).
+ * Writing-type registry.
  * Shared between backend and frontend. Contains no secrets.
  */
 

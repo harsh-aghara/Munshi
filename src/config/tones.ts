@@ -1,5 +1,5 @@
 /**
- * Tone configuration (BE-18, NFR-3).
+ * Tone configuration.
  * Shared between backend and frontend. Contains no secrets.
  */
 

@@ -1,5 +1,5 @@
 /**
- * Case state processor and understanding pipeline (BE-9, BE-11).
+ * Case state processor and understanding pipeline.
  */
 import { callSarvamLlm } from './sarvam/llm';
 import {
@@ -198,7 +198,7 @@ export async function processUnderstand(
       rawFact.evidenceSnippet,
       allSourceText,
     );
-    // If not verbatim in source text, and not an answer provided by user, drop it per BE-8
+    // Drop ungrounded facts whose snippet does not appear verbatim in source text or user answers
     const isFromAnswer =
       answers && Object.values(answers).some((a) => a.includes(rawFact.value));
     if (!isVerbatim && !isFromAnswer && allSourceText.trim().length > 0) {
@@ -249,7 +249,7 @@ export async function processUnderstand(
     }
   }
 
-  // Custom Def handling (BE-11)
+  // Custom type structure normalization
   let customDef = llmResult.customDef;
   if (finalDocType === 'custom') {
     if (!customDef) {

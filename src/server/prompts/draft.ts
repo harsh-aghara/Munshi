@@ -1,5 +1,5 @@
 /**
- * Prompt builders for drafting, editing, tone adjustment, and rewrites (BE-12, BE-13).
+ * Prompt builders for drafting, editing, tone adjustment, and rewrites.
  */
 import { buildToneInstruction } from './tone';
 import {

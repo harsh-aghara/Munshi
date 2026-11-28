@@ -1,5 +1,5 @@
 /**
- * Tone engine (BE-18).
+ * Tone engine.
  * Builds style instructions from tone guidance, document language register rules,
  * and custom tone text. Validates tone against doctype allowed tones.
  */

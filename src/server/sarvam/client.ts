@@ -1,5 +1,5 @@
 /**
- * Base HTTP client for Sarvam AI APIs (BE-1).
+ * Base HTTP client for Sarvam AI APIs.
  * Features:
  * - Timeouts via AbortController
  * - Exponential backoff retry on 429 and 5xx

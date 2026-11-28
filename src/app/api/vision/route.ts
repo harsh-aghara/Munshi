@@ -1,5 +1,5 @@
 /**
- * Document Vision upload route (BE-7).
+ * Document Vision upload route.
  * Validates file and starts asynchronous reading job, returning jobId.
  */
 import { formDataHandler } from '@/server/middleware';

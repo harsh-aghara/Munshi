@@ -1,5 +1,5 @@
 /**
- * API middleware: access-code gate, rate limiting, request ID, validation (BE-3).
+ * API middleware: access-code gate, rate limiting, request ID, and validation.
  * Every /api route except /api/health uses this.
  */
 import type { ZodSchema } from 'zod';

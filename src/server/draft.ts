@@ -1,5 +1,5 @@
 /**
- * Drafting engine and streaming generator (BE-12, BE-13).
+ * Drafting engine and streaming generator.
  */
 import { callSarvamLlm } from './sarvam/llm';
 import { translateText, checkScriptMismatch } from './sarvam/translate';
@@ -179,7 +179,7 @@ export async function streamGenerateDraft(
     onEvent(blockEv);
   }
 
-  // Ensure disclaimer block if applicable (BE-13: legal-style types always carry disclaimer, locked)
+  // Ensure legal-style doctypes always carry a locked disclaimer block
   const finalBlocks = ensureDisclaimerBlock(blocks, needsDisclaimer);
 
   const newVersion = (currentDraft?.version ?? 0) + 1;

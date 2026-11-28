@@ -1,6 +1,6 @@
 /**
  * Shared error handling for all API routes.
- * Implements the ApiError envelope from the contract (BE-4).
+ * Implements the standard ApiError envelope.
  */
 
 // Error codes from the contract

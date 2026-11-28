@@ -1,5 +1,5 @@
 /**
- * Command intent classification prompt builder and router (BE-14).
+ * Command intent classification prompt builder and router.
  * Parses user voice or typed utterances into structured intents.
  */
 import { tones } from '@/config/tones';
@@ -138,7 +138,7 @@ Return ONLY valid JSON matching the schema.`;
         return { intent: 'UNKNOWN' };
     }
   } catch {
-    // PRD BE-5: on command routing failure, fall back to UNKNOWN
+    // Fall back to UNKNOWN so natural-language edits still pass through cleanly
     return { intent: 'UNKNOWN' };
   }
 }

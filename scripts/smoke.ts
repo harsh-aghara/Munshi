@@ -1,5 +1,5 @@
 /**
- * End-to-end smoke test script (BE, PRD Section 12).
+ * End-to-end invariant smoke test script.
  * Verifies contract conformance and critical invariants:
  * - Every fact snippet exists verbatim in its source
  * - Every address matches a regex hit
@@ -21,7 +21,7 @@ import { type Draft, type CaseState } from '../src/contracts/index.ts';
 
 async function runSmokeTests() {
   console.log('='.repeat(70));
-  console.log('Munshi — Backend Invariants & Contract Smoke Test (PRD Section 12)');
+  console.log('Munshi — Backend Invariants & Contract Smoke Test');
   console.log('='.repeat(70));
 
   // Invariant 1: Verbatim Fact Snippet in Source
