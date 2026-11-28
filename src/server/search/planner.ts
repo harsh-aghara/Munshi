@@ -4,6 +4,7 @@
  * events, and resolve official authorities and contacts without hardcoding.
  */
 import { callSarvamLlm } from '../sarvam/llm';
+import { getDocType } from '@/config/doctypes';
 import { z } from 'zod';
 
 export const WebSearchPlanSchema = z.object({
@@ -14,17 +15,16 @@ export const WebSearchPlanSchema = z.object({
 
 export type WebSearchPlan = z.infer<typeof WebSearchPlanSchema>;
 
-const SYSTEM_PROMPT = `You are Munshi's Universal Web Search & Entity Resolution Planner.
-Your job is to analyze user input for a document, letter, complaint, or query and determine if real-world internet search is needed for:
-1. Verifying or grounding real-world events, news, or incidents (e.g. "this happened today", accidents, policies, schemes).
-2. Finding official contact information (official email, portal, address) for any authority, government department, company, bank, or organization.
-3. Disambiguating mistaken or colloquial titles (for example, if a regional government is called "PM" or "President" when the real office is Chief Minister, Governor, Mayor, etc.).
+const SYSTEM_PROMPT = `You are Munshi's Search & Entity Resolution Planner. Decide whether real-world internet search is needed for the user's request.
 
-RULES:
-- Strip conversational filler like "write a letter to", "tell them", "draft an email", "this happened today".
-- Formulate 1-2 objective, factual web search queries designed to find official contacts (.gov, .nic, official portals) or verified factual news/reporting.
-- For creative writing (poems, personal greetings, fiction), set needsSearch=false and queries=[].
-- Return ONLY valid JSON matching schema: { "needsSearch": boolean, "queries": string[], "targetEntity": string }`;
+Search IS helpful (needsSearch=true) when the request:
+1. Names an organization, institution, business, authority, or public office whose official email, portal, address, or jurisdiction may help ground the letter/complaint.
+2. References verifiable real-world public events, policies, schemes, or organizations that benefit from factual grounding.
+3. Uses a colloquial or ambiguous office title that should be resolved to its accurate official designation.
+
+Set needsSearch=false and queries=[] for creative writing, personal notes, or requests with no external entity or public fact to verify.
+Strip conversational request framing into 1-2 concise factual search queries.
+Return ONLY valid JSON: { "needsSearch": boolean, "queries": string[], "targetEntity"?: string }`;
 
 /**
  * Dynamically plans web search queries from user input or recipient hints.
@@ -34,13 +34,16 @@ export async function planWebSearch(
   context?: { docTypeId?: string; isRecipientLookup?: boolean },
 ): Promise<WebSearchPlan> {
   const cleanInput = input.trim();
-  if (!cleanInput) {
+  if (!cleanInput || !process.env.SEARCH_API_KEY) {
     return { needsSearch: false, queries: [] };
   }
 
-  // Fast check: if no search API key is configured, skip search
-  if (!process.env.SEARCH_API_KEY) {
-    return { needsSearch: false, queries: [] };
+  // Creative non-recipient types never require web lookup
+  if (!context?.isRecipientLookup && context?.docTypeId) {
+    const docDef = getDocType(context.docTypeId);
+    if (docDef && docDef.grounding === 'creative' && !docDef.hasRecipient) {
+      return { needsSearch: false, queries: [] };
+    }
   }
 
   try {
@@ -58,10 +61,11 @@ export async function planWebSearch(
       temperature: 0.1,
     });
 
-    if (plan && Array.isArray(plan.queries) && plan.queries.length > 0) {
+    if (plan) {
+      const queries = Array.isArray(plan.queries) ? plan.queries.slice(0, 2) : [];
       return {
-        needsSearch: Boolean(plan.needsSearch),
-        queries: plan.queries.slice(0, 2),
+        needsSearch: Boolean(plan.needsSearch) && queries.length > 0,
+        queries,
         targetEntity: plan.targetEntity?.trim() || undefined,
       };
     }
@@ -69,31 +73,19 @@ export async function planWebSearch(
     console.warn('Dynamic web search planning fallback due to error:', err);
   }
 
-  // Fallback heuristic if LLM call fails
+  // Minimal fallback heuristic only when LLM planner fails
   const stripped = cleanInput
     .replace(/^(?:write\s+(?:a\s+letter\s+)?to|letter\s+to|complaint\s+to|draft\s+an?\s+(?:email|letter)\s+to|send\s+to|contact)\s+/i, '')
-    .trim();
+    .trim()
+    .slice(0, 140);
 
-  if (context?.isRecipientLookup) {
+  if (context?.isRecipientLookup && stripped) {
     return {
       needsSearch: true,
       queries: [
         `${stripped} official contact email address`,
         `${stripped} official portal`,
       ],
-      targetEntity: stripped,
-    };
-  }
-
-  const hasEventOrEntity =
-    /\b(?:today|yesterday|incident|accident|news|bank|police|minister|commissioner|collector|portal|complaint|grievance|office)\b/i.test(
-      cleanInput,
-    );
-
-  if (hasEventOrEntity) {
-    return {
-      needsSearch: true,
-      queries: [`${stripped} official contact information`],
       targetEntity: stripped,
     };
   }

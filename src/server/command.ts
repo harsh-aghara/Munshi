@@ -49,41 +49,23 @@ export async function routeCommand(
   const docTypeCatalog = docTypes.map((d) => d.id).join(', ');
   const langCatalog = languages.map((l) => `${l.code} (${l.label})`).join(', ');
 
-  const systemPrompt = `You are Munshi's Voice and Text Command Router.
-Classify the user's command into one of the following structured intents:
+  const systemPrompt = `You are Munshi's Command Router. Map the user's utterance to one structured JSON intent:
+- EDIT: Revise wording, update fields (date, ID, sender, recipient, enclosures), or add/remove details; preserve ALL specifics from the utterance in "instruction" -> { "intent": "EDIT", "instruction": string }
+- TRANSLATE: Translate draft to a language code -> { "intent": "TRANSLATE", "targetLang": string }
+- SET_TONE: Adjust tone by catalog ID or custom description -> { "intent": "SET_TONE", "tone": { "id": string } | { "custom": string } }
+- SET_DOCTYPE: Switch writing type -> { "intent": "SET_DOCTYPE", "docType": string }
+- SET_RECIPIENT: Specify recipient org/dept/location -> { "intent": "SET_RECIPIENT", "recipientHint": { "raw": string, "org": string, "dept"?: string, "location"?: string } }
+- READ_ALOUD: Play audio -> { "intent": "READ_ALOUD" }
+- EXPORT: Download/export PDF -> { "intent": "EXPORT" }
+- SEND: Open mail/send -> { "intent": "SEND" }
+- UNDO / REDO -> { "intent": "UNDO" | "REDO" }
+- UNKNOWN: Anything else -> { "intent": "UNKNOWN" }
 
-INTENTS:
-1. "EDIT": User wants to revise or edit the wording (e.g. "change line 2 to say...", "mention my policy number")
-   - Return: { "intent": "EDIT", "instruction": "<what to change>" }
-2. "TRANSLATE": User wants to translate to another language (e.g. "translate to Marathi", "convert to Hindi")
-   - Return: { "intent": "TRANSLATE", "targetLang": "<BCP-47 code from catalog>" }
-3. "SET_TONE": User wants to adjust the tone (e.g. "make it firmer", "make it more polite", "rewrite in urgent tone")
-   - Return: { "intent": "SET_TONE", "tone": { "id": "<toneId>" } } or { "intent": "SET_TONE", "tone": { "custom": "<desc>" } }
-4. "SET_DOCTYPE": User wants to switch writing type (e.g. "turn this into an email", "change to RTI")
-   - Return: { "intent": "SET_DOCTYPE", "docType": "<docTypeId>" }
-5. "SET_RECIPIENT": User specifies who to send to (e.g. "send to HDFC Bank Connaught Place", "to Commissioner of Police")
-   - Return: { "intent": "SET_RECIPIENT", "recipientHint": { "raw": "...", "org": "...", "dept": "...", "location": "..." } }
-6. "READ_ALOUD": User asks to speak or read the document aloud (e.g. "read it to me", "play audio")
-   - Return: { "intent": "READ_ALOUD" }
-7. "EXPORT": User asks to download or export as PDF (e.g. "download PDF", "export this")
-   - Return: { "intent": "EXPORT" }
-8. "SEND": User asks to send or open email app (e.g. "send this", "open mail")
-   - Return: { "intent": "SEND" }
-9. "UNDO": User says "undo" or "go back"
-   - Return: { "intent": "UNDO" }
-10. "REDO": User says "redo" or "revert undo"
-    - Return: { "intent": "REDO" }
-11. "UNKNOWN": Any command that cannot be confidently mapped to the above intents.
-    - Return: { "intent": "UNKNOWN" }
-
-CATALOGS:
-- Tone IDs: ${toneCatalog}
-- DocType IDs: ${docTypeCatalog}
-- Language codes: ${langCatalog}
-
-Current Document Language: ${draft.lang}
-Current Writing Type: ${draft.docType}
-
+Catalogs:
+- Tones: ${toneCatalog}
+- DocTypes: ${docTypeCatalog}
+- Languages: ${langCatalog}
+Context: lang=${draft.lang}, docType=${draft.docType}
 Return ONLY valid JSON matching the schema.`;
 
   try {
