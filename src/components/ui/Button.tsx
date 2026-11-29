@@ -29,7 +29,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       'inline-flex items-center justify-center font-medium transition-all duration-150 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-munshi-accent/40 disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98] cursor-pointer whitespace-nowrap leading-none';
 
     const sizeStyles = {
-      xs: 'text-[11px] px-2.5 py-1.5 gap-1.5 rounded-md min-h-[1.875rem]',
+      xs: 'text-[length:calc(11px+var(--munshi-font-offset,1px))] px-2.5 py-1.5 gap-1.5 rounded-md min-h-[1.875rem]',
       sm: 'text-xs px-3 py-2 gap-1.5 rounded-lg min-h-[2.25rem]',
       md: 'text-sm px-4 py-2.5 gap-2 rounded-xl min-h-[2.625rem]',
       lg: 'text-base px-5 py-3 gap-2.5 rounded-xl min-h-[3rem]',

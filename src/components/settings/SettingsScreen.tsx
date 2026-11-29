@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useMunshiStore } from '@/store/useMunshiStore';
+import { useMunshiStore, type FontScaleOffset } from '@/store/useMunshiStore';
 import { languages, getDictationLanguages, getDocumentLanguages } from '@/config/languages';
 import { TONES } from '@/config/tones';
 import { clearAllSavedDocuments } from '@/lib/documents-storage';
@@ -56,6 +56,8 @@ export const SettingsScreen: React.FC = () => {
     setPrefs,
     theme,
     setTheme,
+    fontSizeOffset,
+    setFontSizeOffset,
     editorViewMode,
     setEditorViewMode,
     setShowShortcutsModal,
@@ -93,10 +95,10 @@ export const SettingsScreen: React.FC = () => {
 
       {/* Settings Header */}
       <div className="w-full max-w-3xl mx-auto mb-5">
-        <h1 className="font-editorial text-2xl sm:text-[26px] font-semibold text-munshi-foreground truncate">
+        <h1 className="font-editorial text-2xl sm:text-[length:calc(26px+var(--munshi-font-offset,1px))] font-semibold text-munshi-foreground truncate">
           {t('settings.title', prefs.uiLang)}
         </h1>
-        <p className="text-[13px] text-munshi-muted mt-0.5">
+        <p className="text-[length:calc(13px+var(--munshi-font-offset,1px))] text-munshi-muted mt-0.5">
           {t('settings.subtitle', prefs.uiLang)}
         </p>
       </div>
@@ -255,6 +257,48 @@ export const SettingsScreen: React.FC = () => {
               ]}
               title={t('settings.appearance', prefs.uiLang)}
               headerTitle={t('settings.appearance', prefs.uiLang)}
+              menuAlign="right"
+              buttonClassName={DROPDOWN_BTN_CLASS}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            title={t('settings.font_size', prefs.uiLang)}
+            description={t('settings.font_size_desc', prefs.uiLang)}
+          >
+            <SelectDropdown
+              className="w-full"
+              value={String(fontSizeOffset)}
+              onChange={(val) => setFontSizeOffset(Number(val) as FontScaleOffset)}
+              options={[
+                {
+                  value: '0',
+                  label: t('settings.font_size_compact', prefs.uiLang),
+                  secondaryLabel: '0px',
+                },
+                {
+                  value: '1',
+                  label: t('settings.font_size_default', prefs.uiLang),
+                  secondaryLabel: '+1px',
+                },
+                {
+                  value: '2',
+                  label: t('settings.font_size_medium', prefs.uiLang),
+                  secondaryLabel: '+2px',
+                },
+                {
+                  value: '3',
+                  label: t('settings.font_size_large', prefs.uiLang),
+                  secondaryLabel: '+3px',
+                },
+                {
+                  value: '4',
+                  label: t('settings.font_size_xlarge', prefs.uiLang),
+                  secondaryLabel: '+4px',
+                },
+              ]}
+              title={t('settings.font_size', prefs.uiLang)}
+              headerTitle={t('settings.font_size', prefs.uiLang)}
               menuAlign="right"
               buttonClassName={DROPDOWN_BTN_CLASS}
             />

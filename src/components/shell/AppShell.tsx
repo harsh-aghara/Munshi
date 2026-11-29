@@ -189,7 +189,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <Sidebar />
 
       {/* 2. Main Studio Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0 h-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(3.375rem+env(safe-area-inset-bottom))] md:pb-0 h-full overflow-hidden">
         {!ROUTES_WITHOUT_TOPBAR.has(routeView) && <TopBar />}
         <main className={`flex-1 relative min-h-0 ${mainLayoutClass}`}>
           {children}

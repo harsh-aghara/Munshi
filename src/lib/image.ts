@@ -72,3 +72,54 @@ export async function downscaleImageIfNeeded(file: File): Promise<File> {
     };
   });
 }
+
+/**
+ * Center-crops and resizes an uploaded avatar image into a compact JPEG data URL.
+ */
+export async function resizeAvatarToDataUrl(file: File, size = 256): Promise<string> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    throw new Error('Image processing is only available in the browser.');
+  }
+  if (!file.type || !file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (PNG, JPEG, WebP, or GIF).');
+  }
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.src = objectUrl;
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const cropSize = Math.min(img.width, img.height);
+      const sx = Math.floor((img.width - cropSize) / 2);
+      const sy = Math.floor((img.height - cropSize) / 2);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Could not initialize image canvas.'));
+        return;
+      }
+
+      // Fill white background so transparent PNGs/WebPs render cleanly as JPEG
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, size, size);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      if (!dataUrl.startsWith('data:image/jpeg;base64,')) {
+        reject(new Error('Failed to encode profile picture.'));
+        return;
+      }
+      resolve(dataUrl);
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not load the selected image file.'));
+    };
+  });
+}

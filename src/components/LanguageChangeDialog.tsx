@@ -18,6 +18,7 @@ import {
   runDraftStreamWithActivity,
   runTranslateStreamWithActivity,
 } from '@/lib/draft-stream-activity';
+import { getActiveSenderContext } from '@/lib/profiles';
 
 export const LanguageChangeDialog: React.FC = () => {
   const {
@@ -26,6 +27,9 @@ export const LanguageChangeDialog: React.FC = () => {
     draft,
     setDraft,
     caseState,
+    userProfile,
+    otherProfiles,
+    activeProfileId,
     prefs,
     setPrefs,
     setEditorActivity,
@@ -94,6 +98,8 @@ export const LanguageChangeDialog: React.FC = () => {
           today: new Date().toISOString().split('T')[0],
           mode: 'rewrite',
           currentDraft: snapshot,
+          senderProfile: getActiveSenderContext(userProfile, otherProfiles, activeProfileId)
+            .senderProfile,
         },
         snapshotDraft: snapshot,
         initialOrbState: 'solving',

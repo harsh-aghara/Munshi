@@ -25,6 +25,7 @@ export interface SelectDropdownProps {
   menuAlign?: 'left' | 'right';
   menuPlacement?: 'bottom' | 'top';
   disabled?: boolean;
+  footer?: (close: () => void) => React.ReactNode;
 }
 
 export const SelectDropdown: React.FC<SelectDropdownProps> = ({
@@ -41,6 +42,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   menuAlign = 'left',
   menuPlacement = 'bottom',
   disabled = false,
+  footer,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<React.CSSProperties>({});
@@ -202,7 +204,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
             } ${menuClassName || 'w-56'}`}
           >
             {headerTitle && (
-              <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border/60 mb-1">
+              <div className="px-3 py-1.5 text-[length:calc(10px+var(--munshi-font-offset,1px))] font-bold uppercase tracking-wider text-munshi-muted border-b border-munshi-border/60 mb-1">
                 {headerTitle}
               </div>
             )}
@@ -226,7 +228,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                       {opt.icon && <span className="shrink-0">{opt.icon}</span>}
                       <span className="truncate">{opt.label}</span>
                       {opt.secondaryLabel && (
-                        <span className="text-[10px] text-munshi-muted truncate font-normal">
+                        <span className="text-[length:calc(10px+var(--munshi-font-offset,1px))] text-munshi-muted truncate font-normal">
                           ({opt.secondaryLabel})
                         </span>
                       )}
@@ -238,6 +240,11 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                 );
               })}
             </div>
+            {footer && (
+              <div className="mt-1 pt-1 px-1 border-t border-munshi-border/60">
+                {footer(() => setIsOpen(false))}
+              </div>
+            )}
           </div>
         </Portal>
       )}

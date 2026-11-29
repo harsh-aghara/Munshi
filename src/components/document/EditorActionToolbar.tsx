@@ -8,31 +8,26 @@ import {
   Check,
   Download,
   Printer,
-  Bookmark,
   Send,
 } from 'lucide-react';
 
 interface EditorActionToolbarProps {
   isPlayingTTS: boolean;
   copied: boolean;
-  savedRecently: boolean;
   onToggleReadAloud: () => void;
   onCopyText: () => void;
   onDownload: () => void;
   onPrint: () => void;
-  onSave: () => void;
   onSend: () => void;
 }
 
 export const EditorActionToolbar: React.FC<EditorActionToolbarProps> = ({
   isPlayingTTS,
   copied,
-  savedRecently,
   onToggleReadAloud,
   onCopyText,
   onDownload,
   onPrint,
-  onSave,
   onSend,
 }) => (
   <div
@@ -67,8 +62,8 @@ export const EditorActionToolbar: React.FC<EditorActionToolbarProps> = ({
     <button
       type="button"
       onClick={onDownload}
-      aria-label="Download document"
-      title="Download (.txt)"
+      aria-label="Download PDF"
+      title="Download (.pdf)"
       className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
     >
       <Download className="w-4 h-4" />
@@ -82,20 +77,6 @@ export const EditorActionToolbar: React.FC<EditorActionToolbarProps> = ({
       className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
     >
       <Printer className="w-4 h-4" />
-    </button>
-
-    <button
-      type="button"
-      onClick={onSave}
-      aria-label={savedRecently ? 'Saved to studio' : 'Save draft'}
-      title={savedRecently ? 'Saved' : 'Save (Ctrl+S)'}
-      className="flex items-center justify-center h-9 w-9 rounded-lg border border-transparent hover:border-munshi-border hover:bg-munshi-surface-subtle text-munshi-muted hover:text-munshi-foreground transition-colors cursor-pointer"
-    >
-      {savedRecently ? (
-        <Check className="w-4 h-4 text-munshi-success" />
-      ) : (
-        <Bookmark className="w-4 h-4" />
-      )}
     </button>
 
     <div className="h-5 w-px bg-munshi-border mx-0.5" />

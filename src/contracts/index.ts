@@ -102,6 +102,8 @@ export type Contact = z.infer<typeof ContactSchema>;
 
 export const RecipientHintSchema = z.object({
   raw: z.string(),
+  name: z.string().optional(),
+  designation: z.string().optional(),
   org: z.string(),
   dept: z.string().optional(),
   location: z.string().optional(),
@@ -491,6 +493,11 @@ export const UserProfileSchema = z.object({
 });
 export type UserProfileContract = z.infer<typeof UserProfileSchema>;
 
+export const SavedSenderProfileSchema = UserProfileSchema.extend({
+  id: z.string().trim().min(1).max(80),
+});
+export type SavedSenderProfile = z.infer<typeof SavedSenderProfileSchema>;
+
 export const SendEmailSchema = z.object({
   to: z
     .string()
@@ -513,8 +520,34 @@ export type SendEmailInput = z.infer<typeof SendEmailSchema>;
 export const ThemeModeSchema = z.enum(['light', 'dark', 'system']);
 export const EditorViewModeSchema = z.enum(['single', 'side-by-side']);
 
+const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+export const AvatarUrlSchema = z
+  .string()
+  .trim()
+  .max(350_000, 'Profile picture must be under 250 KB.')
+  .refine(
+    (val) => {
+      if (val === '') return true;
+      if (SAFE_DATA_IMAGE_RE.test(val)) return true;
+      if (val.length <= 2048 && val.startsWith('https://')) {
+        try {
+          const parsed = new URL(val);
+          return parsed.protocol === 'https:';
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    },
+    'Profile picture must be a valid HTTPS image URL or uploaded PNG/JPEG/WebP/GIF image.',
+  );
+
 export const ProfileSyncSchema = z.object({
   userProfile: UserProfileSchema,
+  otherProfiles: z.array(SavedSenderProfileSchema).max(50).optional(),
+  activeProfileId: z.string().trim().min(1).max(80).nullable().optional(),
+  avatarUrl: AvatarUrlSchema.nullable().optional(),
   prefs: PrefsSchema,
   theme: ThemeModeSchema,
   editorViewMode: EditorViewModeSchema,
@@ -523,6 +556,9 @@ export type ProfileSync = z.infer<typeof ProfileSyncSchema>;
 
 export const UpdateProfileRequestSchema = z.object({
   userProfile: UserProfileSchema.partial().optional(),
+  otherProfiles: z.array(SavedSenderProfileSchema).max(50).optional(),
+  activeProfileId: z.string().trim().min(1).max(80).nullable().optional(),
+  avatarUrl: AvatarUrlSchema.nullable().optional(),
   prefs: PrefsSchema.partial().optional(),
   theme: ThemeModeSchema.optional(),
   editorViewMode: EditorViewModeSchema.optional(),

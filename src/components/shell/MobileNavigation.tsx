@@ -77,7 +77,7 @@ export const MobileNavigation: React.FC = () => {
             }`}
           >
             <Icon className="h-5 w-5 stroke-[1.8]" />
-            <span className="text-[10px] mt-0.5">{item.label}</span>
+            <span className="text-[length:calc(10px+var(--munshi-font-offset,1px))] mt-0.5">{item.label}</span>
             {item.badge && (
               <span className="absolute top-0.5 right-2 flex h-3.5 min-w-3.5 px-0.5 items-center justify-center rounded-full bg-munshi-accent text-[8px] font-bold text-white">
                 {item.badge}

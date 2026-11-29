@@ -19,12 +19,19 @@ import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { getTonesForCategory, isToneAllowedForType } from '@/config/tones';
 import {
-  downloadDraftAsText,
   getDraftTitle,
   getUnfilledBlankSlots,
 } from '@/lib/document-blocks';
+import { downloadDraftAsPdf } from '@/lib/pdf';
 import { copyDraftToClipboard, toggleDraftReadAloud } from '@/lib/draft-actions';
 import { isAbortError, runDraftStreamWithActivity } from '@/lib/draft-stream-activity';
+import {
+  SELF_PROFILE_ID,
+  resolveActiveSenderProfile,
+  getActiveSenderContext,
+  formatSenderProfileBlock,
+  matchesAnyFormattedProfile,
+} from '@/lib/profiles';
 import { t } from '@/lib/i18n';
 
 export const EditorWorkspace: React.FC = () => {
@@ -49,10 +56,13 @@ export const EditorWorkspace: React.FC = () => {
     isPlayingTTS,
     setIsPlayingTTS,
     userProfile,
+    otherProfiles,
+    activeProfileId,
     focusedEvidenceId,
     updateDraftBlock,
     commitDraftBlockEdit,
-    setShowProfileModal,
+    setActiveProfileId,
+    openProfileModal,
     setShowSendModal,
     setShowLangChangeDialog,
     saveCurrentDraft,
@@ -61,12 +71,10 @@ export const EditorWorkspace: React.FC = () => {
   } = useMunshiStore();
 
   const [copied, setCopied] = useState(false);
-  const [savedRecently, setSavedRecently] = useState(false);
   const [verifyDrawerOpen, setVerifyDrawerOpen] = useState(false);
   const [evidenceDrawerOpen, setEvidenceDrawerOpen] = useState(false);
   const [sidePanelWidth, setSidePanelWidth] = useState(420);
   const [isResizingPanel, setIsResizingPanel] = useState(false);
-  const [senderMode, setSenderMode] = useState<'profile' | 'custom' | null>(null);
   const [confirmAction, setConfirmAction] = useState<ExportActionType | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -131,13 +139,11 @@ export const EditorWorkspace: React.FC = () => {
   const handleSaveDraft = () => {
     if (!draft) return;
     saveCurrentDraft();
-    setSavedRecently(true);
-    notifySuccess('Saved to studio');
-    setTimeout(() => setSavedRecently(false), 2000);
+    notifySuccess('All changes synced');
   };
 
   const executeDownload = () => {
-    if (draft) downloadDraftAsText(draft);
+    if (draft) downloadDraftAsPdf(draft);
   };
 
   const executePrint = () => {
@@ -202,6 +208,19 @@ export const EditorWorkspace: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
+  useEffect(() => {
+    const flushSave = () => {
+      if (useMunshiStore.getState().draft) {
+        useMunshiStore.getState().saveCurrentDraft();
+      }
+    };
+    window.addEventListener('beforeunload', flushSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      flushSave();
+    };
+  }, []);
+
   const titleFallback =
     docTypeDef && draft
       ? t(docTypeDef.labelKey, prefs.uiLang)
@@ -230,41 +249,32 @@ export const EditorWorkspace: React.FC = () => {
     }
   };
 
-  const buildFormattedProfile = () =>
-    [
-      userProfile.fullName,
-      userProfile.designation,
-      userProfile.organization,
-      userProfile.address,
-      userProfile.phone ? `Phone: ${userProfile.phone}` : null,
-      userProfile.email ? `Email: ${userProfile.email}` : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-  const handleUseMyProfile = () => {
-    if (!draft) return;
-    const sender = draft.blocks.find((b) => b.role === 'sender');
-    if (!userProfile.fullName) {
-      setShowProfileModal(true);
+  const handleSelectProfile = (selectedId: string) => {
+    if (selectedId === SELF_PROFILE_ID && !userProfile.fullName.trim()) {
+      openProfileModal({ mode: 'self', applyToDraft: true });
       return;
     }
-    const formattedProfile = buildFormattedProfile();
-    setSenderMode('profile');
-    if (sender) {
+
+    setActiveProfileId(selectedId);
+    if (!draft) return;
+
+    const resolved = resolveActiveSenderProfile(userProfile, otherProfiles, selectedId);
+    const sender = draft.blocks.find((b) => b.role === 'sender');
+    if (!sender) return;
+
+    if (resolved.mode === 'custom') {
+      if (matchesAnyFormattedProfile(sender.text, userProfile, otherProfiles)) {
+        const placeholderSender = '[Full Name of Applicant]\n[Postal Address]\n[Phone / Email]';
+        updateDraftBlock(sender.id, placeholderSender);
+        commitDraftBlockEdit(sender.id, placeholderSender);
+      }
+      return;
+    }
+
+    if (resolved.profile) {
+      const formattedProfile = formatSenderProfileBlock(resolved.profile);
       updateDraftBlock(sender.id, formattedProfile);
       commitDraftBlockEdit(sender.id, formattedProfile);
-    }
-  };
-
-  const handleSwitchToCustom = () => {
-    setSenderMode('custom');
-    if (!draft) return;
-    const sender = draft.blocks.find((b) => b.role === 'sender');
-    if (sender && sender.text.trim() === buildFormattedProfile().trim()) {
-      const placeholderSender = '[Full Name of Applicant]\n[Postal Address]\n[Phone / Email]';
-      updateDraftBlock(sender.id, placeholderSender);
-      commitDraftBlockEdit(sender.id, placeholderSender);
     }
   };
 
@@ -291,7 +301,8 @@ export const EditorWorkspace: React.FC = () => {
           today: new Date().toISOString().split('T')[0],
           toneChange: { id: toneId },
           currentDraft: snapshot || undefined,
-          senderProfile: userProfile,
+          senderProfile: getActiveSenderContext(userProfile, otherProfiles, activeProfileId)
+            .senderProfile,
         },
         snapshotDraft: snapshot,
         initialOrbState: 'solving',
@@ -352,7 +363,7 @@ export const EditorWorkspace: React.FC = () => {
 
           <div
             ref={scrollContainerRef}
-            className={`flex-1 min-h-0 px-4 sm:px-6 pt-1.5 pb-5 relative flex flex-col ${
+            className={`flex-1 min-h-0 px-4 sm:px-6 pt-1.5 pb-4 relative flex flex-col overscroll-y-contain ${
               isEmptyLanding ? 'overflow-hidden' : 'overflow-y-auto'
             }`}
           >
@@ -391,8 +402,9 @@ export const EditorWorkspace: React.FC = () => {
                       draftVersion={draft.version}
                       selectedToneId={prefs.tone && 'id' in prefs.tone ? prefs.tone.id : 'formal'}
                       availableTones={availableTones}
-                      senderMode={senderMode}
-                      profileFullName={userProfile.fullName}
+                      userProfile={userProfile}
+                      otherProfiles={otherProfiles}
+                      activeProfileId={activeProfileId}
                       showVerifyButton={showVerifyButton}
                       inputLangDef={inputLangDef}
                       hasPreviousDraft={Boolean(previousDraft)}
@@ -401,8 +413,27 @@ export const EditorWorkspace: React.FC = () => {
                       sidePanelWidth={sidePanelWidth}
                       editorViewMode={editorViewMode}
                       evidenceCount={evidenceCount}
-                      onUseProfile={handleUseMyProfile}
-                      onSwitchToCustom={handleSwitchToCustom}
+                      onSelectProfile={handleSelectProfile}
+                      onCreateOtherProfile={() =>
+                        openProfileModal({ mode: 'create-other', applyToDraft: true })
+                      }
+                      onEditActiveProfile={() => {
+                        const resolved = resolveActiveSenderProfile(
+                          userProfile,
+                          otherProfiles,
+                          activeProfileId,
+                        );
+                        if (resolved.mode === 'other') {
+                          openProfileModal({
+                            mode: 'edit-other',
+                            profileId: resolved.id,
+                            applyToDraft: true,
+                          });
+                        } else {
+                          openProfileModal({ mode: 'self', applyToDraft: true });
+                        }
+                      }}
+                      onManageProfiles={() => router.push(ROUTES.profile)}
                       onSelectTone={handleSelectTone}
                       onSelectLanguage={(targetLang) => {
                         if (targetLang && targetLang !== draft.lang) {
@@ -425,12 +456,10 @@ export const EditorWorkspace: React.FC = () => {
                     <EditorActionToolbar
                       isPlayingTTS={isPlayingTTS}
                       copied={copied}
-                      savedRecently={savedRecently}
                       onToggleReadAloud={handleToggleReadAloud}
                       onCopyText={handleCopyText}
                       onDownload={() => initiateExportAction('download', executeDownload)}
                       onPrint={() => initiateExportAction('print', executePrint)}
-                      onSave={handleSaveDraft}
                       onSend={() => initiateExportAction('send', () => setShowSendModal(true))}
                     />
                   </div>
@@ -448,7 +477,7 @@ export const EditorWorkspace: React.FC = () => {
         </div>
 
         {hasDraftToDisplay && (
-          <div className="shrink-0 px-4 sm:px-6 pt-1 pb-3 sm:pb-4 bg-munshi-bg z-20 no-print">
+          <div className="shrink-0 px-4 sm:px-6 pt-1 pb-2 sm:pb-4 bg-munshi-bg z-20 no-print">
             <FloatingCorrectionBar />
           </div>
         )}

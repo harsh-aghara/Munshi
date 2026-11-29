@@ -90,6 +90,7 @@ export const userProfiles = pgTable('user_profiles', {
   address: text('address').notNull().default(''),
   designation: text('designation').notNull().default(''),
   organization: text('organization').notNull().default(''),
+  avatarUrl: text('avatar_url'),
   prefsJson: jsonb('prefs_json').$type<Prefs>().notNull(),
   theme: text('theme').notNull().default('light'),
   editorViewMode: text('editor_view_mode').notNull().default('single'),

@@ -58,7 +58,7 @@ export async function routeCommand(
 - TRANSLATE: Translate draft to a language code -> { "intent": "TRANSLATE", "targetLang": string }
 - SET_TONE: Adjust tone by catalog ID or custom description -> { "intent": "SET_TONE", "tone": { "id": string } | { "custom": string } }
 - SET_DOCTYPE: Switch writing type -> { "intent": "SET_DOCTYPE", "docType": string }
-- SET_RECIPIENT: Specify recipient org/dept/location -> { "intent": "SET_RECIPIENT", "recipientHint": { "raw": string, "org": string, "dept"?: string, "location"?: string } }
+- SET_RECIPIENT: Specify recipient name/designation/org/dept/location -> { "intent": "SET_RECIPIENT", "recipientHint": { "raw": string, "name"?: string, "designation"?: string, "org": string, "dept"?: string, "location"?: string } }
 - READ_ALOUD: Play audio -> { "intent": "READ_ALOUD" }
 - EXPORT: Download/export PDF -> { "intent": "EXPORT" }
 - SEND: Open mail/send -> { "intent": "SEND" }

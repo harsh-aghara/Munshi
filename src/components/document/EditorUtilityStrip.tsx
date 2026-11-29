@@ -2,8 +2,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  UserCheck,
-  UserX,
+  User,
+  Users,
+  PenLine,
+  Plus,
+  Pencil,
+  SlidersHorizontal,
   PenTool,
   Globe,
   Languages,
@@ -13,6 +17,12 @@ import {
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { languages, type LanguageDef } from '@/config/languages';
 import type { ToneDef } from '@/config/tones';
+import type { SavedSenderProfile, UserProfileContract } from '@/contracts';
+import {
+  SELF_PROFILE_ID,
+  CUSTOM_PROFILE_ID,
+  resolveActiveSenderProfile,
+} from '@/lib/profiles';
 import { t } from '@/lib/i18n';
 
 interface EditorUtilityStripProps {
@@ -21,8 +31,9 @@ interface EditorUtilityStripProps {
   draftVersion: number;
   selectedToneId: string;
   availableTones: ToneDef[];
-  senderMode: 'profile' | 'custom' | null;
-  profileFullName: string;
+  userProfile: UserProfileContract;
+  otherProfiles: SavedSenderProfile[];
+  activeProfileId: string;
   showVerifyButton: boolean;
   inputLangDef: LanguageDef | null | undefined;
   hasPreviousDraft: boolean;
@@ -31,8 +42,10 @@ interface EditorUtilityStripProps {
   sidePanelWidth: number;
   editorViewMode: 'single' | 'side-by-side';
   evidenceCount: number;
-  onUseProfile: () => void;
-  onSwitchToCustom: () => void;
+  onSelectProfile: (profileId: string) => void;
+  onCreateOtherProfile: () => void;
+  onEditActiveProfile: () => void;
+  onManageProfiles: () => void;
   onSelectTone: (toneId: string) => void;
   onSelectLanguage: (targetLang: string) => void;
   onOpenVerify: () => void;
@@ -46,8 +59,9 @@ export const EditorUtilityStrip: React.FC<EditorUtilityStripProps> = ({
   draftVersion,
   selectedToneId,
   availableTones,
-  senderMode,
-  profileFullName,
+  userProfile,
+  otherProfiles,
+  activeProfileId,
   showVerifyButton,
   inputLangDef,
   hasPreviousDraft,
@@ -56,8 +70,10 @@ export const EditorUtilityStrip: React.FC<EditorUtilityStripProps> = ({
   sidePanelWidth,
   editorViewMode,
   evidenceCount,
-  onUseProfile,
-  onSwitchToCustom,
+  onSelectProfile,
+  onCreateOtherProfile,
+  onEditActiveProfile,
+  onManageProfiles,
   onSelectTone,
   onSelectLanguage,
   onOpenVerify,
@@ -101,6 +117,37 @@ export const EditorUtilityStrip: React.FC<EditorUtilityStripProps> = ({
     editorViewMode,
   ]);
 
+  const resolvedActive = resolveActiveSenderProfile(
+    userProfile,
+    otherProfiles,
+    activeProfileId,
+  );
+
+  const profileOptions = [
+    {
+      value: SELF_PROFILE_ID,
+      label: userProfile.fullName.trim() ? userProfile.fullName : 'Set Up My Profile',
+      secondaryLabel: userProfile.fullName.trim() ? 'My Profile' : 'Not set',
+      icon: <User className="h-3 w-3 text-munshi-accent" />,
+    },
+    ...otherProfiles.map((p) => ({
+      value: p.id,
+      label: p.fullName,
+      secondaryLabel: p.designation || p.organization || 'Someone else',
+      icon: <Users className="h-3 w-3 text-munshi-muted" />,
+    })),
+    {
+      value: CUSTOM_PROFILE_ID,
+      label: 'Custom / Manual',
+      secondaryLabel: 'Type in draft',
+      icon: <PenLine className="h-3 w-3 text-munshi-muted" />,
+    },
+  ];
+
+  const canEditActive =
+    resolvedActive.mode === 'other' ||
+    (resolvedActive.mode === 'self' && Boolean(userProfile.fullName.trim()));
+
   return (
     <div className="relative w-full max-w-[820px] mb-3 no-print select-none z-10">
       {utilityFade.left && (
@@ -115,36 +162,54 @@ export const EditorUtilityStrip: React.FC<EditorUtilityStripProps> = ({
         className="w-full px-0.5 flex flex-nowrap items-center justify-between gap-2 text-xs overflow-x-auto no-scrollbar"
       >
         <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onUseProfile}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border whitespace-nowrap ${
-              senderMode === 'profile'
-                ? 'bg-munshi-accent text-white border-munshi-accent font-semibold shadow-2xs'
-                : 'bg-munshi-surface border-munshi-border text-munshi-foreground hover:bg-munshi-surface-subtle'
-            }`}
-            title="Fill sender details from your stored profile"
-          >
-            <UserCheck className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              {profileFullName
-                ? `Use Profile (${profileFullName.split(' ')[0]})`
-                : 'Set Up Profile'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onSwitchToCustom}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border whitespace-nowrap ${
-              senderMode === 'custom'
-                ? 'bg-munshi-foreground text-munshi-surface border-munshi-foreground font-semibold shadow-2xs'
-                : 'bg-munshi-surface border-munshi-border text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle'
-            }`}
-            title="Write on behalf of someone else (e.g. client, friend, family)"
-          >
-            <UserX className="h-3.5 w-3.5 shrink-0" />
-            <span>On behalf of someone else</span>
-          </button>
+          <SelectDropdown
+            value={resolvedActive.id}
+            options={profileOptions}
+            onChange={onSelectProfile}
+            title="Select sender profile"
+            headerTitle="Sender Profile"
+            menuClassName="w-64"
+            buttonClassName="flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer shadow-2xs whitespace-nowrap max-w-[220px]"
+            footer={(close) => (
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onCreateOtherProfile();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-munshi-accent-strong hover:bg-munshi-accent-soft/60 transition-colors cursor-pointer text-left font-medium"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">New profile for someone else</span>
+                </button>
+                {canEditActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      onEditActiveProfile();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer text-left"
+                  >
+                    <Pencil className="h-3.5 w-3.5 shrink-0 text-munshi-muted" />
+                    <span className="truncate">Edit {resolvedActive.displayName}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onManageProfiles();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer text-left"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Manage all profiles</span>
+                </button>
+              </div>
+            )}
+          />
         </div>
 
         <div className="flex flex-nowrap items-center gap-1.5 shrink-0">

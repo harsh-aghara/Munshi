@@ -18,6 +18,7 @@ export const auth = betterAuth({
     google: {
       clientId: googleClientId,
       clientSecret: googleClientSecret,
+      overrideUserInfoOnSignIn: true,
     },
   },
   user: {
