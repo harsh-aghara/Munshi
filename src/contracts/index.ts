@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_ATTACHMENTS_PER_CASE } from "@/lib/document-validation";
 
 // ── Base scalar types ───────────────────────────────────────────────────────
 
@@ -317,6 +318,16 @@ export const VisionStatusResponseSchema = z.object({
 });
 export type VisionStatusResponse = z.infer<typeof VisionStatusResponseSchema>;
 
+export const UserProfileSchema = z.object({
+  fullName: z.string().max(160),
+  email: z.string().max(160),
+  phone: z.string().max(40),
+  address: z.string().max(500),
+  designation: z.string().max(160).optional(),
+  organization: z.string().max(160).optional(),
+});
+export type UserProfileContract = z.infer<typeof UserProfileSchema>;
+
 // ── POST /api/understand ────────────────────────────────────────────────────
 
 export const UnderstandRequestSchema = z.object({
@@ -324,10 +335,12 @@ export const UnderstandRequestSchema = z.object({
   customBrief: z.string().optional(),
   params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   segments: z.array(SegmentSchema),
-  docs: z.array(DocSchema),
+  docs: z.array(DocSchema).max(MAX_ATTACHMENTS_PER_CASE),
   inputLang: LangSchema,
   previousCase: CaseStateSchema.optional(),
   answers: z.record(z.string(), z.string()).optional(),
+  senderProfile: UserProfileSchema.partial().optional(),
+  draftingForSelf: z.boolean().optional(),
 });
 export type UnderstandRequest = z.infer<typeof UnderstandRequestSchema>;
 
@@ -346,6 +359,7 @@ export const DraftRequestSchema = z.object({
   instruction: z.string().optional(),
   toneChange: ToneChoiceSchema.optional(),
   currentDraft: DraftSchema.optional(),
+  senderProfile: UserProfileSchema.partial().optional(),
 });
 export type DraftRequest = z.infer<typeof DraftRequestSchema>;
 
@@ -397,16 +411,6 @@ export const RecipientResponseSchema = LookupResultSchema;
 export type RecipientResponse = LookupResult;
 
 // ── Persistent Cases & Profile ──────────────────────────────────────────────
-
-export const UserProfileSchema = z.object({
-  fullName: z.string().max(160),
-  email: z.string().max(160),
-  phone: z.string().max(40),
-  address: z.string().max(500),
-  designation: z.string().max(160).optional(),
-  organization: z.string().max(160).optional(),
-});
-export type UserProfileContract = z.infer<typeof UserProfileSchema>;
 
 export const ThemeModeSchema = z.enum(['light', 'dark', 'system']);
 export const EditorViewModeSchema = z.enum(['single', 'side-by-side']);
