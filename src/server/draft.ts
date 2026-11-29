@@ -19,6 +19,8 @@ import {
 import { getDocType } from '@/config/doctypes';
 import { verifyEvidenceSnippet } from './extract';
 import { verifyBlockGrounding, ensureDisclaimerBlock } from './grounding';
+import { defaultDocumentContextBuilder } from './context/builder';
+import { getModelContextWindow } from './text-budget';
 
 function extractStreamingBlockRole(jsonBuffer: string): {
   role?: BlockRole;
@@ -54,12 +56,29 @@ export async function streamGenerateDraft(
     instruction,
     toneChange,
     currentDraft,
+    senderProfile,
   } = request;
 
   const docDef = getDocType(caseState.docType);
   const layout = caseState.customDef?.layout || docDef?.layout || 'letter';
   const groundingPolicy = docDef?.grounding || 'facts';
   const needsDisclaimer = Boolean(docDef?.disclaimer);
+
+  const docsBudget = Math.max(1_000, Math.floor(getModelContextWindow() * 0.35));
+  const { formattedContext: docsContext } =
+    caseState.docs && caseState.docs.length > 0
+      ? await defaultDocumentContextBuilder.buildContext({
+          queryText: [
+            instruction || '',
+            caseState.customBrief || '',
+            ...caseState.segments.map((s) => s.text),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          docs: caseState.docs,
+          tokenBudget: docsBudget,
+        })
+      : { formattedContext: '' };
 
   // Build prompts
   const { systemPrompt, userPrompt } = buildDraftPrompt({
@@ -72,6 +91,8 @@ export async function streamGenerateDraft(
     instruction,
     toneChange,
     currentDraft,
+    docsContext,
+    senderProfile,
   });
 
   onEvent({ type: 'stage', stage: 'planning' });
@@ -113,8 +134,12 @@ export async function streamGenerateDraft(
   const currentDraftText = currentDraft
     ? currentDraft.blocks.map((b) => b.text).join(' ')
     : '';
-  const sourceText = `${caseState.customBrief || ''} ${instruction || ''} ${currentDraftText} ${caseState.segments.map((s) => s.text).join(' ')} ${caseState.docs.map((d) => d.markdown).join(' ')} ${contactText} ${recipientText}`;
-  const userFactValues = caseState.facts.map((f) => f.value);
+  const profileValues = senderProfile
+    ? Object.values(senderProfile).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  const profileText = profileValues.join(' ');
+  const sourceText = `${caseState.customBrief || ''} ${instruction || ''} ${currentDraftText} ${caseState.segments.map((s) => s.text).join(' ')} ${caseState.docs.map((d) => d.markdown).join(' ')} ${contactText} ${recipientText} ${profileText}`;
+  const userFactValues = [...caseState.facts.map((f) => f.value), ...profileValues];
 
   // Assemble and verify draft blocks, streaming each block as it completes
   const blocks: DraftBlock[] = [];

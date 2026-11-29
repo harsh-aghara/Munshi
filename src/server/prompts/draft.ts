@@ -6,6 +6,7 @@ import {
   type CaseState,
   type Draft,
   type ToneChoice,
+  type UserProfileContract,
   BlockRoleSchema,
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
@@ -15,6 +16,7 @@ import {
   fitTextToTokenBudget,
   getModelContextWindow,
 } from '../text-budget';
+import { buildBudgetedDocumentContext } from '../context/builder';
 import { z } from 'zod';
 
 export const DraftLlmOutputSchema = z.object({
@@ -39,6 +41,8 @@ export function buildDraftPrompt(options: {
   instruction?: string;
   toneChange?: ToneChoice;
   currentDraft?: Draft;
+  docsContext?: string;
+  senderProfile?: Partial<UserProfileContract>;
 }): { systemPrompt: string; userPrompt: string } {
   const {
     caseState,
@@ -50,6 +54,8 @@ export function buildDraftPrompt(options: {
     instruction,
     toneChange,
     currentDraft,
+    docsContext,
+    senderProfile,
   } = options;
 
   const docDef = getDocType(caseState.docType);
@@ -175,15 +181,57 @@ RULES:
     }
   }
 
-  userParts.push(
-    instruction && currentDraft
-      ? `Apply the edit instruction cleanly to the draft blocks in ${targetLangLabel} using natural finished document prose (never echoing command phrasing) and return JSON.`
-      : `Generate the complete draft blocks in ${targetLangLabel} now and return JSON.`,
-  );
+  if (senderProfile) {
+    const profileLines = Object.entries(senderProfile)
+      .filter(([, val]) => typeof val === 'string' && val.trim().length > 0)
+      .map(([k, val]) => `- ${k}: ${String(val).trim()}`);
+    if (profileLines.length > 0) {
+      userParts.push(
+        `SENDER PROFILE (Use for 'sender' details only when writing for self and no other sender is specified):\n${profileLines.join('\n')}`,
+      );
+    }
+  }
 
   const maxUserTokens = Math.max(
     2_000,
     getModelContextWindow() - 4_096 - 1_500 - estimateTokens(systemPrompt),
+  );
+
+  // Supply attached documents manifest (for enclosures) + budgeted attachment context
+  if (caseState.docs && caseState.docs.length > 0) {
+    const docList = caseState.docs
+      .map((d) => `- ${d.name} (${d.pages} ${d.pages === 1 ? 'page' : 'pages'})`)
+      .join('\n');
+    userParts.push(
+      `ATTACHED DOCUMENTS (List relevant attached items naturally in an 'enclosures' block in ${targetLangLabel} when appropriate):\n${docList}`,
+    );
+
+    const baseTokens = estimateTokens(userParts.join('\n\n'));
+    const attachmentBudget = Math.max(400, maxUserTokens - baseTokens - 300);
+    const resolvedDocsContext =
+      docsContext !== undefined
+        ? fitTextToTokenBudget(docsContext, attachmentBudget)
+        : buildBudgetedDocumentContext({
+            queryText: [
+              instruction || '',
+              caseState.customBrief || '',
+              ...caseState.segments.map((s) => s.text),
+            ]
+              .filter(Boolean)
+              .join(' '),
+            docs: caseState.docs,
+            tokenBudget: attachmentBudget,
+          }).formattedContext;
+
+    if (resolvedDocsContext) {
+      userParts.push(`ATTACHMENT CONTEXT:\n${resolvedDocsContext}`);
+    }
+  }
+
+  userParts.push(
+    instruction && currentDraft
+      ? `Apply the edit instruction cleanly to the draft blocks in ${targetLangLabel} using natural finished document prose (never echoing command phrasing) and return JSON.`
+      : `Generate the complete draft blocks in ${targetLangLabel} now and return JSON.`,
   );
 
   return {
