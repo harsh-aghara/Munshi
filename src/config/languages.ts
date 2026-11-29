@@ -238,16 +238,32 @@ export function getTTSLanguages(): LanguageDef[] {
   return languages.filter((l) => l.tts);
 }
 
+/**
+ * Resolves the output selector value so Home faithfully reflects prefs.letterLang
+ * (including 'same') while the Editor reflects the active draft's language.
+ */
+export function resolveDisplayedOutputLang(
+  activeView: string,
+  draftLang: string | undefined,
+  letterLangPref: string,
+): string {
+  if (activeView === 'editor' && draftLang) {
+    return draftLang;
+  }
+  return letterLangPref;
+}
+
 export function computeSwappedLanguagePair(
   currentInput: string,
   currentOutput: string,
   uiLang: string,
 ): { nextInput: string; nextOutput: string } {
-  const nextInput = currentOutput;
+  const safeOutput = currentOutput === 'same' ? 'en-IN' : currentOutput;
+  const nextInput = safeOutput;
   let nextOutput: string;
 
-  if (currentInput === 'auto' || currentInput === currentOutput) {
-    if (currentOutput.startsWith('en')) {
+  if (currentInput === 'auto' || currentInput === safeOutput) {
+    if (safeOutput.startsWith('en')) {
       const uiCode = uiLang && uiLang !== 'en' ? `${uiLang}-IN` : 'hi-IN';
       nextOutput = isValidLang(uiCode) ? uiCode : 'hi-IN';
     } else {
