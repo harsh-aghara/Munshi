@@ -553,11 +553,71 @@ test('Onboarding gate & saveUserProfile: enforces non-optional fullName and trac
   });
   assert.equal(rejected, false, 'Whitespace-only fullName must fail validation');
 
+  // Invalid email or phone must also be rejected by Zod schema validation
+  const rejectedEmail = await store.saveUserProfile({
+    fullName: 'Test User',
+    email: 'invalid-email',
+    phone: '',
+    address: '',
+  });
+  assert.equal(rejectedEmail, false, 'Invalid email must fail Zod validation');
+
+  const rejectedPhone = await store.saveUserProfile({
+    fullName: 'Test User',
+    email: 'test@example.com',
+    phone: '987654321',
+    address: '',
+  });
+  assert.equal(rejectedPhone, false, '9-digit phone must fail Zod validation');
+
+  // Dark theme must be preserved when a new user signs in with an empty cloud profile
+  store.setTheme('dark');
+  assert.equal(useMunshiStore.getState().theme, 'dark');
+  const origWindow = (globalThis as Record<string, unknown>).window;
+  const origFetch = globalThis.fetch;
+  try {
+    (globalThis as Record<string, unknown>).window = {};
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/cases')) return Response.json({ cases: [] });
+      if (url.includes('/api/me/profile')) {
+        return Response.json({
+          userProfile: { fullName: '', email: '', phone: '', address: '', designation: '', organization: '' },
+          prefs: useMunshiStore.getState().prefs,
+          theme: 'light',
+          editorViewMode: 'single',
+        });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    await store.loadCloudData();
+    assert.equal(useMunshiStore.getState().theme, 'dark', 'New user onboarding should preserve local dark theme');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = origWindow;
+    }
+  }
+
   // Sign-out resets auth + profile state cleanly
   await store.signOutUser();
   assert.equal(useMunshiStore.getState().authStatus, 'unauthenticated');
   assert.equal(useMunshiStore.getState().isProfileLoaded, false);
   assert.equal(useMunshiStore.getState().userProfile.fullName, '');
+
+  // Unauthenticated local profile save succeeds with valid trimmed data
+  const savedLocal = await store.saveUserProfile({
+    fullName: '  Ramesh Kumar  ',
+    email: ' ramesh@example.com ',
+    phone: '+91 98765 43210',
+    address: 'Sector 14, Gurugram',
+  });
+  assert.equal(savedLocal, true);
+  assert.equal(useMunshiStore.getState().userProfile.fullName, 'Ramesh Kumar');
+  assert.equal(useMunshiStore.getState().userProfile.email, 'ramesh@example.com');
 });
 
 test('Multi-page route helpers: resolveViewFromPathname and getEditorHref map Munshi routes cleanly', () => {

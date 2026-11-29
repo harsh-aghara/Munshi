@@ -398,15 +398,104 @@ export type RecipientResponse = LookupResult;
 
 // ── Persistent Cases & Profile ──────────────────────────────────────────────
 
+const EMAIL_TLD_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function isValidEmailAddress(val: string): boolean {
+  return z.string().email().safeParse(val).success && EMAIL_TLD_REGEX.test(val);
+}
+
+export function isValidPhoneNumber(val: string): boolean {
+  const digits = val.replace(/\D/g, '');
+  if (val.startsWith('+')) {
+    if (val.startsWith('+91')) {
+      return digits.length === 12;
+    }
+    return digits.length >= 10 && digits.length <= 15;
+  }
+  if (digits.startsWith('0')) {
+    return digits.length === 11;
+  }
+  return digits.length === 10;
+}
+
+export const DocumentTitleSchema = z
+  .string()
+  .trim()
+  .min(1, 'Document title cannot be empty.')
+  .max(160, 'Title must be 160 characters or fewer.')
+  .refine(
+    (val) => !/[\\/:*?"<>|\x00-\x1f]/.test(val),
+    'Title cannot contain \\ / : * ? " < > | or control characters.',
+  );
+
+export const ProfileFullNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Full name is required.')
+  .min(2, 'Full name must be at least 2 characters.')
+  .max(160, 'Full name must be 160 characters or fewer.');
+
+export const OptionalEmailSchema = z
+  .string()
+  .trim()
+  .max(160, 'Email must be 160 characters or fewer.')
+  .refine(
+    (val) => val === '' || isValidEmailAddress(val),
+    'Enter a valid email address (e.g. name@example.com).',
+  );
+
+export const OptionalPhoneSchema = z
+  .string()
+  .trim()
+  .max(40, 'Phone number must be 40 characters or fewer.')
+  .refine(
+    (val) => val === '' || /^[+\d\s\-().]+$/.test(val),
+    'Phone number can only include digits, spaces, +, -, and parentheses.',
+  )
+  .refine(
+    (val) => val === '' || isValidPhoneNumber(val),
+    'Enter a valid 10-digit phone number (or international format like +91 98765 43210).',
+  );
+
+export const OptionalAddressSchema = z
+  .string()
+  .trim()
+  .max(500, 'Postal address must be 500 characters or fewer.');
+
+export const OptionalProfileMetaSchema = z
+  .string()
+  .trim()
+  .max(160, 'Must be 160 characters or fewer.')
+  .optional();
+
 export const UserProfileSchema = z.object({
-  fullName: z.string().max(160),
-  email: z.string().max(160),
-  phone: z.string().max(40),
-  address: z.string().max(500),
-  designation: z.string().max(160).optional(),
-  organization: z.string().max(160).optional(),
+  fullName: ProfileFullNameSchema,
+  email: OptionalEmailSchema,
+  phone: OptionalPhoneSchema,
+  address: OptionalAddressSchema,
+  designation: OptionalProfileMetaSchema,
+  organization: OptionalProfileMetaSchema,
 });
 export type UserProfileContract = z.infer<typeof UserProfileSchema>;
+
+export const SendEmailSchema = z.object({
+  to: z
+    .string()
+    .trim()
+    .min(1, 'Recipient email is required.')
+    .max(160, 'Email must be 160 characters or fewer.')
+    .refine(
+      (val) => isValidEmailAddress(val),
+      'Enter a valid recipient email address.',
+    ),
+  subject: z
+    .string()
+    .trim()
+    .min(1, 'Subject is required.')
+    .max(200, 'Subject must be 200 characters or fewer.'),
+  body: z.string().trim().min(1, 'Message body cannot be empty.'),
+});
+export type SendEmailInput = z.infer<typeof SendEmailSchema>;
 
 export const ThemeModeSchema = z.enum(['light', 'dark', 'system']);
 export const EditorViewModeSchema = z.enum(['single', 'side-by-side']);

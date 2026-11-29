@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
 import { buildMailtoUrl, buildGmailUrl } from '@/lib/mailto';
+import {
+  validateSendEmail,
+  validateSendEmailField,
+  type SendEmailFieldErrors,
+} from '@/lib/validation';
 import { t } from '@/lib/i18n';
 import {
   X,
@@ -39,6 +44,11 @@ export const SendModal: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [clipboardFallbackNotice, setClipboardFallbackNotice] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<SendEmailFieldErrors>({});
+
+  const toEmailRef = useRef<HTMLInputElement | null>(null);
+  const subjectRef = useRef<HTMLInputElement | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeDocTypeId = draft?.docType || caseState?.docType || prefs.lastDocType || '';
   const docTypeDef = getDocTypeById(activeDocTypeId);
@@ -64,16 +74,37 @@ export const SendModal: React.FC = () => {
         setToEmail('');
       }
       setClipboardFallbackNotice(false);
+      setFieldErrors({});
     }
   }, [showSendModal, draft, contacts, docTypeDef]);
 
   if (!showSendModal || !draft) return null;
 
-  const handleOpenMailApp = async () => {
-    const res = await buildMailtoUrl({
-      to: toEmail.trim(),
+  const validateBeforeSend = () => {
+    const result = validateSendEmail({
+      to: toEmail,
       subject: subjectText,
       body: bodyText,
+    });
+    if (!result.success || !result.data) {
+      setFieldErrors(result.fieldErrors);
+      if (result.fieldErrors.to) toEmailRef.current?.focus();
+      else if (result.fieldErrors.subject) subjectRef.current?.focus();
+      else if (result.fieldErrors.body) bodyRef.current?.focus();
+      return null;
+    }
+    setFieldErrors({});
+    return result.data;
+  };
+
+  const handleOpenMailApp = async () => {
+    const valid = validateBeforeSend();
+    if (!valid) return;
+
+    const res = await buildMailtoUrl({
+      to: valid.to,
+      subject: valid.subject,
+      body: valid.body,
     });
 
     if (res.type === 'clipboard_fallback') {
@@ -84,10 +115,13 @@ export const SendModal: React.FC = () => {
   };
 
   const handleOpenGmail = async () => {
+    const valid = validateBeforeSend();
+    if (!valid) return;
+
     const res = await buildGmailUrl({
-      to: toEmail.trim(),
-      subject: subjectText,
-      body: bodyText,
+      to: valid.to,
+      subject: valid.subject,
+      body: valid.body,
     });
 
     if (res.type === 'clipboard_fallback') {
@@ -168,10 +202,27 @@ export const SendModal: React.FC = () => {
             </div>
 
             <Input
+              ref={toEmailRef}
               id="send-to-email"
               type="email"
+              aria-invalid={Boolean(fieldErrors.to)}
+              error={fieldErrors.to}
               value={toEmail}
-              onChange={(e) => setToEmail(e.target.value)}
+              onChange={(e) => {
+                setToEmail(e.target.value);
+                if (fieldErrors.to) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    to: validateSendEmailField('to', e.target.value),
+                  }));
+                }
+              }}
+              onBlur={() =>
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  to: validateSendEmailField('to', toEmail),
+                }))
+              }
               placeholder={t('send.recipient_placeholder', prefs.uiLang)}
               className="font-mono text-xs"
             />
@@ -183,10 +234,27 @@ export const SendModal: React.FC = () => {
               {t('send.subject_label', prefs.uiLang)}
             </label>
             <Input
+              ref={subjectRef}
               id="send-subject"
               type="text"
+              aria-invalid={Boolean(fieldErrors.subject)}
+              error={fieldErrors.subject}
               value={subjectText}
-              onChange={(e) => setSubjectText(e.target.value)}
+              onChange={(e) => {
+                setSubjectText(e.target.value);
+                if (fieldErrors.subject) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    subject: validateSendEmailField('subject', e.target.value),
+                  }));
+                }
+              }}
+              onBlur={() =>
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  subject: validateSendEmailField('subject', subjectText),
+                }))
+              }
             />
           </div>
 
@@ -196,10 +264,27 @@ export const SendModal: React.FC = () => {
               {t('send.body_label', prefs.uiLang)}
             </label>
             <Textarea
+              ref={bodyRef}
               id="send-body"
               rows={5}
+              aria-invalid={Boolean(fieldErrors.body)}
+              error={fieldErrors.body}
               value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
+              onChange={(e) => {
+                setBodyText(e.target.value);
+                if (fieldErrors.body) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    body: validateSendEmailField('body', e.target.value),
+                  }));
+                }
+              }}
+              onBlur={() =>
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  body: validateSendEmailField('body', bodyText),
+                }))
+              }
               className="text-xs"
             />
           </div>

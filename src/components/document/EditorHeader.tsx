@@ -17,7 +17,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   statusNotification,
   onBack,
 }) => (
-  <div className="w-full flex items-center justify-between gap-3 shrink-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-2.5 bg-munshi-bg z-20 select-none no-print">
+  <div className="w-full flex items-center justify-between gap-3 shrink-0 px-4 sm:px-6 pt-4 sm:pt-6 pb-2.5 bg-munshi-bg z-20 select-none no-print">
     <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
       <button
         type="button"

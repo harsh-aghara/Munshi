@@ -33,6 +33,8 @@ export const EditorWorkspace: React.FC = () => {
     draft,
     setDraft,
     caseState,
+    activeCaseId,
+    savedCases,
     draftHistory,
     draftHistoryIndex,
     prefs,
@@ -204,7 +206,13 @@ export const EditorWorkspace: React.FC = () => {
     docTypeDef && draft
       ? t(docTypeDef.labelKey, prefs.uiLang)
       : t('nav.active_editor', prefs.uiLang) || 'Active Editor';
-  const chatTitle = getDraftTitle(draft, titleFallback, 40);
+  const activeSavedCase = savedCases.find(
+    (c) => (activeCaseId && c.id === activeCaseId) || (draft && c.id === draft.caseId),
+  );
+  const chatTitle =
+    activeSavedCase?.isTitleCustom && activeSavedCase.title.trim()
+      ? activeSavedCase.title
+      : getDraftTitle(draft, titleFallback, 40);
 
   const handleToggleReadAloud = () =>
     toggleDraftReadAloud({
