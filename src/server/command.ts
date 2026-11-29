@@ -49,6 +49,10 @@ export async function routeCommand(
   const docTypeCatalog = docTypes.map((d) => d.id).join(', ');
   const langCatalog = languages.map((l) => `${l.code} (${l.label})`).join(', ');
 
+  const attachedDocNames = (caseState.docs || []).map((d) => d.name).filter(Boolean);
+  const attachmentSummary =
+    attachedDocNames.length > 0 ? `, attachments=[${attachedDocNames.join(', ')}]` : '';
+
   const systemPrompt = `You are Munshi's Command Router. Map the user's utterance to one structured JSON intent:
 - EDIT: Revise wording, update fields (date, ID, sender, recipient, enclosures), or add/remove details; preserve ALL specifics from the utterance in "instruction" -> { "intent": "EDIT", "instruction": string }
 - TRANSLATE: Translate draft to a language code -> { "intent": "TRANSLATE", "targetLang": string }
@@ -65,7 +69,7 @@ Catalogs:
 - Tones: ${toneCatalog}
 - DocTypes: ${docTypeCatalog}
 - Languages: ${langCatalog}
-Context: lang=${draft.lang}, docType=${draft.docType}
+Context: lang=${draft.lang}, docType=${draft.docType}${attachmentSummary}
 Return ONLY valid JSON matching the schema.`;
 
   try {

@@ -16,7 +16,7 @@ import {
   type UnderstandRequest,
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
-import { verifyEvidenceSnippet } from './extract';
+import { extractContactsFromText, verifyEvidenceSnippet } from './extract';
 import { detectScriptLanguage, translateText } from './sarvam/translate';
 import { planWebSearch } from './search/planner';
 import { searchWebForGrounding } from './search';
@@ -43,6 +43,8 @@ export async function processUnderstand(
     inputLang,
     previousCase,
     answers,
+    senderProfile,
+    draftingForSelf = true,
   } = request;
 
   // Determine current round
@@ -61,22 +63,52 @@ export async function processUnderstand(
     return cleaned === d.markdown ? d : { ...d, markdown: cleaned };
   });
 
+  // Extract contacts deterministically from every attached document
+  const docContacts: Contact[] = [];
+  for (const d of sanitizedDocs) {
+    const extracted = extractContactsFromText(d.markdown, d.id);
+    for (const c of extracted.contacts) {
+      if (!docContacts.some((existing) => existing.email === c.email)) {
+        docContacts.push(c);
+      }
+    }
+  }
+
   // Combine full source text for verbatim verification (deduplicate if customBrief mirrors a single segment)
   const speechText = segments.map((s) => s.text).join(' ');
   const docsText = sanitizedDocs.map((d) => d.markdown).join('\n');
   const answersText = answers ? Object.values(answers).join('\n') : '';
+  const profileText =
+    draftingForSelf && senderProfile
+      ? Object.values(senderProfile)
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          .join('\n')
+      : '';
   const userInputText =
     speechText && customBrief && speechText.trim() === customBrief.trim()
       ? customBrief.trim()
       : [speechText, customBrief].filter(Boolean).join(' ').trim();
 
-  // 1. Dynamic Web Search Grounding (extract only relevant factual content from internet)
+  // 1. Dynamic Web Search Grounding (use attachment header hints if user prompt is brief or empty)
   let webGroundingContext = '';
   const webContacts: Contact[] = [];
 
-  if (userInputText && process.env.SEARCH_API_KEY) {
+  const docHeaderHint =
+    sanitizedDocs.length > 0
+      ? sanitizedDocs
+          .map((d) => d.markdown.slice(0, 350).replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .join(' | ')
+          .slice(0, 600)
+      : '';
+  const searchPlannerInput =
+    userInputText.length >= 80
+      ? userInputText
+      : [userInputText, docHeaderHint].filter(Boolean).join('\n').trim();
+
+  if (searchPlannerInput && process.env.SEARCH_API_KEY) {
     try {
-      const searchPlan = await planWebSearch(userInputText, { docTypeId });
+      const searchPlan = await planWebSearch(searchPlannerInput, { docTypeId });
       if (searchPlan.needsSearch && searchPlan.queries.length > 0) {
         const searchResults = await Promise.allSettled(
           searchPlan.queries.slice(0, 2).map((q) =>
@@ -126,7 +158,14 @@ export async function processUnderstand(
     }
   }
 
-  const allSourceText = [speechText, customBrief, docsText, answersText, webGroundingContext]
+  const allSourceText = [
+    speechText,
+    customBrief,
+    docsText,
+    answersText,
+    profileText,
+    webGroundingContext,
+  ]
     .filter(Boolean)
     .join('\n');
 
@@ -148,6 +187,8 @@ export async function processUnderstand(
     answers,
     previousFacts: previousCase?.facts,
     webGroundingContext: webGroundingContext || undefined,
+    senderProfile,
+    draftingForSelf,
     maxPromptTokens: maxUserTokens,
   });
 
@@ -353,9 +394,9 @@ export async function processUnderstand(
     }
   }
 
-  // Deduplicate and merge contacts
+  // Deduplicate and merge contacts (previous + document-extracted + web-verified)
   const mergedContacts: Contact[] = [...(previousCase?.contacts || [])];
-  for (const c of webContacts) {
+  for (const c of [...docContacts, ...webContacts]) {
     if (!mergedContacts.some((existing) => existing.email === c.email)) {
       mergedContacts.push(c);
     }

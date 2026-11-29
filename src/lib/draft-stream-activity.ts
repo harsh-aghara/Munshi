@@ -7,6 +7,7 @@ import type {
   DraftBlock,
   DraftEvent,
   ToneChoice,
+  UserProfileContract,
 } from '@/contracts';
 import type { EditorActivity, EditorOrbState } from '@/store/useMunshiStore';
 
@@ -72,6 +73,7 @@ export async function runDraftStreamWithActivity(options: {
     instruction?: string;
     toneChange?: ToneChoice;
     currentDraft?: Draft;
+    senderProfile?: Partial<UserProfileContract>;
   };
   snapshotDraft?: Draft | null;
   initialOrbState?: EditorOrbState;
