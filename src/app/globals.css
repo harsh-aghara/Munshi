@@ -19,6 +19,7 @@
   --color-munshi-success-soft: #EBF5F0;
   --color-munshi-success-strong: #2A5C43;
   --color-munshi-danger: #B84B43;
+  --color-munshi-danger-soft: #FCECEB;
 
   /* Typography Families */
   --font-serif: 'Newsreader', Georgia, serif;
@@ -55,6 +56,7 @@
   --color-munshi-success-soft: #EBF5F0;
   --color-munshi-success-strong: #2A5C43;
   --color-munshi-danger: #B84B43;
+  --color-munshi-danger-soft: #FCECEB;
 
   --app-bg: #F7F6F2;
   --app-fg: #25231F;
@@ -80,6 +82,7 @@ html.dark,
   --color-munshi-success-soft: #1B2B22;
   --color-munshi-success-strong: #6BB38D;
   --color-munshi-danger: #D66057;
+  --color-munshi-danger-soft: #321C1A;
 
   --app-bg: #141413;
   --app-fg: #F4F2EC;

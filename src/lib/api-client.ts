@@ -13,6 +13,7 @@ import type {
   Segment,
   UpdateCaseRequest,
   UpdateProfileRequest,
+  UserProfileContract,
   VisionStatusResponse,
 } from '@/contracts';
 import { useMunshiStore } from '@/store/useMunshiStore';
@@ -191,6 +192,8 @@ export class MunshiApiClient {
       inputLang: string;
       previousCase?: CaseState;
       answers?: Record<string, string> | { key: string; answer: string }[];
+      senderProfile?: Partial<UserProfileContract>;
+      draftingForSelf?: boolean;
     },
     signal?: AbortSignal
   ): Promise<CaseState> {
@@ -216,6 +219,8 @@ export class MunshiApiClient {
       inputLang: payload.inputLang,
       previousCase: payload.previousCase,
       answers: answersObj,
+      senderProfile: payload.senderProfile,
+      draftingForSelf: payload.draftingForSelf,
     };
 
     const headers = this.getHeaders({ 'Content-Type': 'application/json' });
@@ -295,6 +300,7 @@ export class MunshiApiClient {
       instruction?: string;
       toneChange?: { id: string } | { custom: string };
       currentDraft?: Draft;
+      senderProfile?: Partial<UserProfileContract>;
     },
     onEvent: (event: DraftEvent) => void,
     signal?: AbortSignal
