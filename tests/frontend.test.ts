@@ -25,7 +25,21 @@ import {
 import { useMunshiStore } from '../src/store/useMunshiStore.ts';
 import { ROUTES, getEditorHref, resolveViewFromPathname } from '../src/lib/routes.ts';
 import type { Draft } from '../src/contracts/index.ts';
-import { validateDocumentFile } from '../src/lib/document-validation.ts';
+import {
+  validateDocumentFile,
+  MAX_ATTACHMENTS_PER_CASE,
+  MAX_TOTAL_BATCH_BYTES,
+  MAX_TOTAL_PAGES_PER_CASE,
+} from '../src/lib/document-validation.ts';
+import {
+  applyValidatedBatchAdditions,
+  clearOcrResultCache,
+  computeBatchSummary,
+  getFileFingerprint,
+  setCachedOcrResult,
+  summarizeProcessedAttachments,
+  type StagedAttachment,
+} from '../src/lib/attachment-queue.ts';
 
 test('Mailto builder: creates standard URL when under length limit', async () => {
   const result = await buildMailtoUrl({
@@ -632,6 +646,212 @@ test('Multi-page route helpers: resolveViewFromPathname and getEditorHref map Mu
 
   assert.equal(getEditorHref(null), ROUTES.editor);
   assert.equal(getEditorHref('case_abc-123'), '/draft/case_abc-123');
+});
+
+test('Multi-attachment queue: enforces 5-file / 30MB / 20-page caps, rejects duplicates, and uses OCR fingerprint cache', () => {
+  clearOcrResultCache();
+
+  const makeFakeFile = (name: string, size: number, lastModified = 1000): File =>
+    ({ name, size, lastModified, type: name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg' }) as unknown as File;
+
+  const bill1 = makeFakeFile('bill_1.pdf', 1024 * 1024, 100);
+  const bill2 = makeFakeFile('bill_2.pdf', 1024 * 1024, 200);
+  const cachedReceipt = makeFakeFile('receipt.jpg', 500 * 1024, 300);
+
+  // Seed fingerprint cache for receipt.jpg (simulating earlier completed OCR)
+  setCachedOcrResult(getFileFingerprint(cachedReceipt), {
+    doc: { id: 'doc_cached', name: 'receipt.jpg', pages: 1, markdown: 'Paid ₹2,100' },
+    contacts: [{ id: 'cnt_1', email: 'care@utility.gov.in', label: 'Utility', origin: 'document', trust: 'from_user_doc', snippet: 'care@utility.gov.in' }],
+  });
+
+  const batch1 = applyValidatedBatchAdditions({
+    existing: [],
+    candidates: [
+      { file: bill1, valid: true, pages: 3, isPdf: true },
+      { file: bill1, valid: true, pages: 3, isPdf: true }, // duplicate
+      { file: bill2, valid: true, pages: 4, isPdf: true },
+      { file: cachedReceipt, valid: true, pages: 1, isPdf: false },
+    ],
+  });
+
+  assert.equal(batch1.addedCount, 3);
+  assert.equal(batch1.nextItems[0].status, 'staged'); // deferred: not processed yet
+  assert.equal(batch1.nextItems[2].status, 'ready'); // cache hit!
+  assert.equal(batch1.nextItems[2].doc?.markdown, 'Paid ₹2,100');
+  assert.ok(batch1.skippedMessages.some((m) => m.includes('already attached')));
+
+  // Adding 4 more when 3 exist should accept 2 up to MAX_ATTACHMENTS_PER_CASE (5) and skip 2
+  const extras = [4, 5, 6, 7].map((n) => ({
+    file: makeFakeFile(`extra_${n}.jpg`, 100_000, n),
+    valid: true,
+    pages: 1,
+    isPdf: false,
+  }));
+  const batch2 = applyValidatedBatchAdditions({
+    existing: batch1.nextItems,
+    candidates: extras,
+  });
+  assert.equal(batch2.addedCount, 2);
+  assert.equal(batch2.nextItems.length, MAX_ATTACHMENTS_PER_CASE);
+
+  const summary = computeBatchSummary(batch2.nextItems);
+  assert.equal(summary.atCapacity, true);
+  assert.equal(summary.totalPages, 10);
+
+  // Page limit enforcement across batch (15 existing + 6 incoming > 20)
+  const overPageBatch = applyValidatedBatchAdditions({
+    existing: [],
+    candidates: [{ file: makeFakeFile('dense.pdf', 1024, 999), valid: true, pages: 6, isPdf: true }],
+    external: { count: 2, bytes: 2000, pages: MAX_TOTAL_PAGES_PER_CASE - 5 },
+  });
+  assert.equal(overPageBatch.addedCount, 0);
+  assert.match(overPageBatch.skippedMessages[0], /20-page total limit/);
+
+  // Batch byte cap enforcement
+  const overSizeBatch = applyValidatedBatchAdditions({
+    existing: [],
+    candidates: [{ file: makeFakeFile('heavy.pdf', 5 * 1024 * 1024, 888), valid: true, pages: 2, isPdf: true }],
+    external: { count: 2, bytes: MAX_TOTAL_BATCH_BYTES - 1024, pages: 2 },
+  });
+  assert.equal(overSizeBatch.addedCount, 0);
+  assert.match(overSizeBatch.skippedMessages[0], /combined attachment limit/);
+
+  clearOcrResultCache();
+});
+
+test('Zustand store: setCaseState syncs contacts and removeCaseDoc prunes doc-only evidence/facts while keeping speech facts', () => {
+  const store = useMunshiStore.getState();
+  store.resetNewCase();
+
+  store.setCaseState({
+    caseId: 'case_remove_doc',
+    docType: 'billing_dispute',
+    docTypeSource: 'user',
+    params: {},
+    inputLang: 'en-IN',
+    segments: [{ id: 'seg_1', startMs: 0, endMs: 0, text: 'My meter was faulty', lang: 'en-IN' }],
+    evidence: [
+      { id: 'ev_sp_1', kind: 'speech', segmentId: 'seg_1', snippet: 'meter was faulty' },
+      { id: 'ev_doc_1', kind: 'document', docId: 'doc_a', snippet: 'Bill #111' },
+      { id: 'ev_doc_2', kind: 'document', docId: 'doc_b', snippet: 'Receipt #222' },
+    ],
+    docs: [
+      { id: 'doc_a', name: 'bill.pdf', pages: 2, markdown: 'Bill #111' },
+      { id: 'doc_b', name: 'receipt.jpg', pages: 1, markdown: 'Receipt #222' },
+    ],
+    facts: [
+      { key: 'issue', label: 'Issue', value: 'Faulty meter', evidenceIds: ['ev_sp_1'], confidence: 1, status: 'extracted' },
+      { key: 'billNo', label: 'Bill No', value: '111', evidenceIds: ['ev_doc_1'], confidence: 0.9, status: 'extracted' },
+      { key: 'receiptNo', label: 'Receipt No', value: '222', evidenceIds: ['ev_doc_2'], confidence: 0.9, status: 'extracted' },
+    ],
+    contacts: [
+      { id: 'cnt_doc_a_1', email: 'a@board.gov.in', label: 'Board', origin: 'document', trust: 'from_user_doc', snippet: 'a@board.gov.in' },
+      { id: 'cnt_doc_b_1', email: 'b@bank.com', label: 'Bank', origin: 'document', trust: 'from_user_doc', snippet: 'b@bank.com' },
+    ],
+    round: 0,
+  });
+
+  // setCaseState syncs store.contacts automatically
+  assert.equal(useMunshiStore.getState().contacts.length, 2);
+
+  // Remove doc_a -> keeps speech fact, doc_b fact, and doc_b contact
+  store.removeCaseDoc('doc_a');
+  const next = useMunshiStore.getState();
+  assert.equal(next.caseState?.docs.length, 1);
+  assert.equal(next.caseState?.docs[0].id, 'doc_b');
+  assert.equal(next.caseState?.facts.some((f) => f.key === 'billNo'), false);
+  assert.equal(next.caseState?.facts.some((f) => f.key === 'issue'), true);
+  assert.equal(next.caseState?.facts.some((f) => f.key === 'receiptNo'), true);
+  assert.equal(next.contacts.length, 1);
+  assert.equal(next.contacts[0].email, 'b@bank.com');
+});
+
+test('summarizeProcessedAttachments: reports allSucceeded cleanly and deduplicates contacts', () => {
+  const dummyFile = new File([new Uint8Array(10)], 'photo.jpg', { type: 'image/jpeg' });
+  const baseItem = (overrides: Partial<StagedAttachment>): StagedAttachment => ({
+    id: 'att_1',
+    fingerprint: 'photo.jpg::10::0',
+    file: dummyFile,
+    name: 'photo.jpg',
+    size: 10,
+    pages: 1,
+    isPdf: false,
+    status: 'ready',
+    progress: 100,
+    ...overrides,
+  });
+
+  const okSummary = summarizeProcessedAttachments(
+    [
+      baseItem({
+        id: 'att_1',
+        doc: { id: 'doc_1', name: 'photo.jpg', pages: 1, markdown: 'Bill text' },
+        contacts: [
+          {
+            id: 'c1',
+            email: 'care@utility.in',
+            label: 'Care',
+            origin: 'document',
+            trust: 'from_user_doc',
+            snippet: 'care@utility.in',
+          },
+        ],
+      }),
+      baseItem({
+        id: 'att_2',
+        name: 'receipt.jpg',
+        doc: { id: 'doc_2', name: 'receipt.jpg', pages: 1, markdown: 'Receipt' },
+        contacts: [
+          {
+            id: 'c2',
+            email: 'care@utility.in',
+            label: 'Care Duplicate',
+            origin: 'document',
+            trust: 'from_user_doc',
+            snippet: 'care@utility.in',
+          },
+        ],
+      }),
+    ],
+    false,
+  );
+
+  assert.equal(okSummary.allSucceeded, true);
+  assert.equal(okSummary.aborted, false);
+  assert.equal(okSummary.failedCount, 0);
+  assert.equal(okSummary.docs.length, 2);
+  assert.equal(okSummary.contacts.length, 1);
+
+  const partialFail = summarizeProcessedAttachments(
+    [
+      baseItem({
+        id: 'att_1',
+        doc: { id: 'doc_1', name: 'photo.jpg', pages: 1, markdown: 'Bill text' },
+      }),
+      baseItem({
+        id: 'att_2',
+        status: 'failed',
+        progress: 0,
+        error: 'OCR error',
+      }),
+    ],
+    false,
+  );
+  assert.equal(partialFail.allSucceeded, false);
+  assert.equal(partialFail.failedCount, 1);
+  assert.equal(partialFail.docs.length, 1);
+
+  const abortedSummary = summarizeProcessedAttachments(
+    [
+      baseItem({
+        id: 'att_1',
+        doc: { id: 'doc_1', name: 'photo.jpg', pages: 1, markdown: 'Bill text' },
+      }),
+    ],
+    true,
+  );
+  assert.equal(abortedSummary.allSucceeded, false);
+  assert.equal(abortedSummary.aborted, true);
 });
 
 

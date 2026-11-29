@@ -16,6 +16,7 @@ import { POST as commandPost } from '../src/app/api/command/route.ts';
 import { POST as translatePost } from '../src/app/api/translate/route.ts';
 import { POST as ttsPost } from '../src/app/api/tts/route.ts';
 import { GET as visionStatusGet } from '../src/app/api/vision/status/route.ts';
+import { POST as visionPost } from '../src/app/api/vision/route.ts';
 import { POST as sttPost } from '../src/app/api/stt/route.ts';
 import { GET as casesGet, POST as casesPost } from '../src/app/api/cases/route.ts';
 import {
@@ -896,4 +897,247 @@ test('PATCH /api/me/profile enforces Zod validation for profile fields and trims
   } finally {
     setProfileRepoForTesting(null);
   }
+});
+
+// ── 8. Multi-Attachment Security & Intelligence Integration Tests ─────────────
+
+test('POST /api/vision blocks .zip, renamed ZIPs, encrypted PDFs, and >10-page PDFs before Sarvam is called', async () => {
+  let upstreamFetchCalled = false;
+
+  await withMockFetch(
+    async () => {
+      upstreamFetchCalled = true;
+      return Response.json({ job_id: 'should_not_reach' });
+    },
+    async () => {
+      // 1. Direct .zip upload
+      const zipForm = new FormData();
+      zipForm.append(
+        'file',
+        new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])], { type: 'application/zip' }),
+        'docs.zip',
+      );
+      const zipRes = await visionPost(
+        new Request('http://localhost:3000/api/vision', { method: 'POST', body: zipForm }),
+      );
+      assert.equal(zipRes.status, 400);
+      assert.equal((await zipRes.json()).code, 'FILE_UNSUPPORTED');
+
+      // 2. Renamed ZIP disguised as .pdf
+      const spoofForm = new FormData();
+      spoofForm.append(
+        'file',
+        new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])], { type: 'application/pdf' }),
+        'fake_bill.pdf',
+      );
+      const spoofRes = await visionPost(
+        new Request('http://localhost:3000/api/vision', { method: 'POST', body: spoofForm }),
+      );
+      assert.equal(spoofRes.status, 400);
+      assert.equal((await spoofRes.json()).code, 'FILE_UNSUPPORTED');
+
+      // 3. Oversized 250-page PDF
+      const hugePdfBytes = new TextEncoder().encode(
+        '%PDF-1.4\n1 0 obj << /Type /Pages /Count 250 /Kids [] >> endobj\n%%EOF',
+      );
+      const hugeForm = new FormData();
+      hugeForm.append('file', new Blob([hugePdfBytes], { type: 'application/pdf' }), 'ledger.pdf');
+      const hugeRes = await visionPost(
+        new Request('http://localhost:3000/api/vision', { method: 'POST', body: hugeForm }),
+      );
+      assert.equal(hugeRes.status, 400);
+      const hugeData = await hugeRes.json();
+      assert.equal(hugeData.code, 'FILE_UNSUPPORTED');
+      assert.match(hugeData.message, /250 pages/);
+
+      // 4. Encrypted PDF
+      const encBytes = new TextEncoder().encode(
+        '%PDF-1.7\n1 0 obj << /Type /Pages /Count 2 >> endobj\ntrailer << /Encrypt 4 0 R >>',
+      );
+      const encForm = new FormData();
+      encForm.append('file', new Blob([encBytes], { type: 'application/pdf' }), 'locked.pdf');
+      const encRes = await visionPost(
+        new Request('http://localhost:3000/api/vision', { method: 'POST', body: encForm }),
+      );
+      assert.equal(encRes.status, 400);
+      assert.equal((await encRes.json()).code, 'FILE_UNSUPPORTED');
+      assert.equal(upstreamFetchCalled, false, 'Sarvam API must never be called for blocked payloads');
+    },
+  );
+});
+
+test('POST /api/understand rejects >5 attachments and merges doc contacts + senderProfile + multi-doc budget', async () => {
+  const tooManyDocs = Array.from({ length: 6 }, (_, i) => ({
+    id: `doc_${i + 1}`,
+    name: `file_${i + 1}.pdf`,
+    pages: 1,
+    markdown: 'Content',
+  }));
+  const overCapRes = await understandPost(
+    createRequest('http://localhost:3000/api/understand', 'POST', {
+      docTypeId: 'auto',
+      segments: [],
+      docs: tooManyDocs,
+      inputLang: 'en-IN',
+    }),
+  );
+  assert.equal(overCapRes.status, 400);
+  assert.equal((await overCapRes.json()).code, 'VALIDATION_FAILED');
+
+  let llmCallIndex = 0;
+  let capturedSearchUserPrompt = '';
+  let capturedUnderstandUserPrompt = '';
+
+  await withMockFetch(
+    async (_url, init) => {
+      llmCallIndex++;
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        messages?: Array<{ content: string }>;
+      };
+      const userMsg = body.messages?.[1]?.content || '';
+
+      if (llmCallIndex === 1) {
+        capturedSearchUserPrompt = userMsg;
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ needsSearch: false, queries: [] }) } }],
+        });
+      }
+
+      capturedUnderstandUserPrompt = userMsg;
+      const totalTokens = (body.messages || []).reduce((s, m) => s + estimateTokens(m.content), 0);
+      assert.ok(totalTokens < 30_000, `Multi-doc understand prompt exceeded budget (${totalTokens})`);
+
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                detectedDocTypeId: 'billing_dispute',
+                docTypeConfidence: 0.94,
+                extractedFacts: [
+                  {
+                    key: 'complainantName',
+                    label: 'Name',
+                    value: 'Rohan Mehta',
+                    evidenceSnippet: 'Rohan Mehta',
+                    confidence: 0.99,
+                    status: 'confirmed',
+                  },
+                ],
+                missingFacts: [],
+              }),
+            },
+          },
+        ],
+      });
+    },
+    async () => {
+      const denseDocs = Array.from({ length: 5 }, (_, i) => ({
+        id: `doc_${i + 1}`,
+        name: `attachment_${i + 1}.pdf`,
+        pages: 4,
+        markdown:
+          i === 0
+            ? `BESCOM Electricity Bill\nSupport: billing@bescom.gov.in\n${'Line item detail. '.repeat(600)}`
+            : `Document ${i + 1} details. ${'Clause body. '.repeat(600)}`,
+      }));
+
+      const res = await understandPost(
+        createRequest('http://localhost:3000/api/understand', 'POST', {
+          docTypeId: 'auto',
+          customBrief: 'Dispute this bill',
+          segments: [],
+          docs: denseDocs,
+          inputLang: 'en-IN',
+          senderProfile: {
+            fullName: 'Rohan Mehta',
+            phone: '9876501234',
+            email: 'rohan@example.com',
+            address: 'Indiranagar, Bengaluru',
+          },
+          draftingForSelf: true,
+        }),
+      );
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.docType, 'billing_dispute');
+      assert.ok(data.contacts.some((c: { email: string }) => c.email === 'billing@bescom.gov.in'));
+      assert.ok(data.facts.some((f: { value: string }) => f.value === 'Rohan Mehta'));
+      assert.match(capturedSearchUserPrompt, /BESCOM Electricity Bill/);
+      assert.match(capturedUnderstandUserPrompt, /<sender_profile>/);
+      assert.match(capturedUnderstandUserPrompt, /attachment_5\.pdf/);
+    },
+  );
+});
+
+test('POST /api/draft passes attachment manifest and preserves senderProfile grounding as verified', async () => {
+  let capturedDraftUserPrompt = '';
+
+  await withMockFetch(
+    async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        messages?: Array<{ content: string }>;
+      };
+      capturedDraftUserPrompt = body.messages?.[1]?.content || '';
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                blocks: [
+                  { role: 'sender', text: 'Rohan Mehta\nPhone: 9876501234' },
+                  {
+                    role: 'body',
+                    text: 'Disputing bill ₹14,280 on account 10928374.',
+                    evidenceSnippet: '10928374',
+                  },
+                  { role: 'enclosures', text: '1. electricity_bill.pdf\n2. upi_receipt.jpg' },
+                ],
+              }),
+            },
+          },
+        ],
+      });
+    },
+    async () => {
+      const req = createRequest('http://localhost:3000/api/draft', 'POST', {
+        case: {
+          caseId: 'case_multi_draft',
+          docType: 'billing_dispute',
+          docTypeSource: 'user',
+          params: {},
+          inputLang: 'en-IN',
+          segments: [],
+          evidence: [{ id: 'ev_1', kind: 'document', docId: 'd1', snippet: '10928374' }],
+          docs: [
+            { id: 'd1', name: 'electricity_bill.pdf', pages: 2, markdown: 'Account 10928374 Amount ₹14,280' },
+            { id: 'd2', name: 'upi_receipt.jpg', pages: 1, markdown: 'Paid ₹2,100' },
+          ],
+          facts: [{ key: 'acc', label: 'Account', value: '10928374', evidenceIds: ['ev_1'], confidence: 1, status: 'confirmed' }],
+          missing: [],
+          contacts: [],
+          round: 0,
+        },
+        letterLang: 'en-IN',
+        tone: { id: 'formal' },
+        params: {},
+        today: '2026-11-29',
+        senderProfile: {
+          fullName: 'Rohan Mehta',
+          phone: '9876501234',
+        },
+      });
+
+      const res = await draftPost(req);
+      assert.equal(res.status, 200);
+      const frames = (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
+      const doneFrame = frames.find((f) => f.type === 'done');
+      assert.ok(doneFrame);
+      assert.match(capturedDraftUserPrompt, /ATTACHED DOCUMENTS/);
+      assert.match(capturedDraftUserPrompt, /electricity_bill\.pdf/);
+      assert.equal(doneFrame.draft.blocks[0].grounding, 'verified');
+      assert.equal(doneFrame.draft.blocks[1].grounding, 'verified');
+      assert.equal(doneFrame.draft.blocks[2].role, 'enclosures');
+    },
+  );
 });
