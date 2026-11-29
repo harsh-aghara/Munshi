@@ -6,7 +6,7 @@ import type { Prefs, ProfileSync, UpdateProfileRequest, UserProfileContract } fr
 const DEFAULT_PREFS: Prefs = {
   uiLang: 'en-IN',
   dictationLang: 'auto',
-  letterLang: 'same',
+  letterLang: 'en-IN',
   tone: { id: 'formal' },
   lastDocType: 'grievance',
 };

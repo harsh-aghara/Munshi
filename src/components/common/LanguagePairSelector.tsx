@@ -2,11 +2,15 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { computeSwappedLanguagePair, languages } from '@/config/languages';
+import {
+  computeSwappedLanguagePair,
+  languages,
+  resolveDisplayedOutputLang,
+} from '@/config/languages';
 import { t } from '@/lib/i18n';
 import { ArrowLeftRight, Mic, FileText } from 'lucide-react';
 import { SelectDropdown, SelectDropdownOption } from '@/components/ui/SelectDropdown';
-import type { Lang } from '@/contracts';
+import type { Lang, Prefs } from '@/contracts';
 
 interface LanguagePairSelectorProps {
   compact?: boolean;
@@ -37,12 +41,11 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
     };
   }, []);
 
-  const outputLangCode =
-    activeView === 'editor' && draft?.lang
-      ? draft.lang
-      : prefs.letterLang === 'same'
-      ? 'en-IN'
-      : prefs.letterLang;
+  const outputLangCode = resolveDisplayedOutputLang(
+    activeView,
+    draft?.lang,
+    prefs.letterLang,
+  );
 
   const handleInputLangChange = (code: string) => {
     setPrefs({ dictationLang: code });
@@ -56,7 +59,7 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
     if (activeView === 'editor' && draft && draft.lang !== code) {
       setShowLangChangeDialog({ targetLang: code as Lang });
     } else {
-      setPrefs({ letterLang: code as Lang });
+      setPrefs({ letterLang: code as Prefs['letterLang'] });
       if (draft && activeView === 'editor') {
         useMunshiStore.setState((state) => ({
           draft: state.draft ? { ...state.draft, lang: code as Lang } : null,
@@ -114,11 +117,23 @@ export const LanguagePairSelector: React.FC<LanguagePairSelectorProps> = ({
     })),
   ];
 
-  const outputLangOptions: SelectDropdownOption[] = languages.map((l) => ({
+  const languageOptions: SelectDropdownOption[] = languages.map((l) => ({
     value: l.code,
     label: l.nativeLabel,
     secondaryLabel: l.label.split(' ')[0],
   }));
+
+  const outputLangOptions: SelectDropdownOption[] =
+    activeView === 'editor'
+      ? languageOptions
+      : [
+          {
+            value: 'same',
+            label: t('settings.same_as_input', prefs.uiLang),
+            secondaryLabel: 'Dynamic',
+          },
+          ...languageOptions,
+        ];
 
   if (compact) {
     return (

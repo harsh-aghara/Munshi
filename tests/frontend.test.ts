@@ -14,6 +14,7 @@ import {
   computeSwappedLanguagePair,
   getLanguage,
   languages,
+  resolveDisplayedOutputLang,
 } from '../src/config/languages.ts';
 import {
   getDraftTitle,
@@ -343,6 +344,27 @@ test('LanguagePair swap logic: swaps input and output cleanly and handles auto-d
   const res4 = computeSwappedLanguagePair('en-IN', 'en-IN', 'hi');
   assert.equal(res4.nextInput, 'en-IN');
   assert.equal(res4.nextOutput, 'hi-IN');
+
+  // Case 5: 'same' output normalizes safely instead of leaking 'same' into input language
+  const res5 = computeSwappedLanguagePair('auto', 'same', 'gu');
+  assert.equal(res5.nextInput, 'en-IN');
+  assert.equal(res5.nextOutput, 'gu-IN');
+});
+
+test('Output language selector & store defaults: Home displays actual output preference and Editor follows draft.lang', () => {
+  useMunshiStore.getState().rehydrate();
+  const rehydratedPrefs = useMunshiStore.getState().prefs;
+  assert.equal(rehydratedPrefs.dictationLang, 'auto');
+  assert.equal(rehydratedPrefs.letterLang, 'en-IN');
+
+  // Home reflects explicit preference without silently disguising 'same' as 'en-IN'
+  assert.equal(resolveDisplayedOutputLang('home', undefined, 'en-IN'), 'en-IN');
+  assert.equal(resolveDisplayedOutputLang('home', undefined, 'same'), 'same');
+  assert.equal(resolveDisplayedOutputLang('home', 'gu-IN', 'en-IN'), 'en-IN');
+
+  // Editor always reflects the active draft's language so user can translate/rewrite freely
+  assert.equal(resolveDisplayedOutputLang('editor', 'gu-IN', 'en-IN'), 'gu-IN');
+  assert.equal(resolveDisplayedOutputLang('editor', 'hi-IN', 'same'), 'hi-IN');
 });
 
 test('Drag and drop document validation: gracefully validates supported types and file sizes', () => {
