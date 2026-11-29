@@ -24,8 +24,9 @@ import {
   stripSubjectPrefix,
 } from '../src/lib/document-blocks.ts';
 import { useMunshiStore } from '../src/store/useMunshiStore.ts';
+import { MunshiApiClient } from '../src/lib/api-client.ts';
 import { ROUTES, getEditorHref, resolveViewFromPathname } from '../src/lib/routes.ts';
-import type { Draft } from '../src/contracts/index.ts';
+import type { CaseDetail, Draft } from '../src/contracts/index.ts';
 import {
   validateDocumentFile,
   MAX_ATTACHMENTS_PER_CASE,
@@ -874,6 +875,192 @@ test('summarizeProcessedAttachments: reports allSucceeded cleanly and deduplicat
   );
   assert.equal(abortedSummary.allSucceeded, false);
   assert.equal(abortedSummary.aborted, true);
+});
+
+test('syncDraftToCloud recovers from stale/missing activeCaseId, skips non-UUID patches, coalesces creates, and stops on delete', async () => {
+  const g = globalThis as {
+    window?: unknown;
+    localStorage?: unknown;
+    sessionStorage?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevLocalStorage = g.localStorage;
+  const prevSessionStorage = g.sessionStorage;
+  const origUpdateCase = MunshiApiClient.updateCase;
+  const origCreateCase = MunshiApiClient.createCase;
+  const origDeleteCase = MunshiApiClient.deleteCase;
+
+  const makeMemStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+
+  const staleUuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const freshUuid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const nowIso = new Date().toISOString();
+
+  const makeDraft = (caseId: string, text = 'Draft body content'): Draft => ({
+    caseId,
+    version: 1,
+    lang: 'en-IN',
+    docType: 'grievance',
+    layout: 'letter',
+    tone: { id: 'formal' },
+    blocks: [{ id: 'b1', role: 'body', text, grounding: 'verified' }],
+  });
+
+  const makeDetail = (id: string, draft: Draft): CaseDetail => ({
+    id,
+    title: 'Test Grievance',
+    isTitleCustom: false,
+    docType: draft.docType,
+    layout: draft.layout,
+    lang: draft.lang,
+    wordCount: 3,
+    isPinned: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    draft: { ...draft, caseId: id },
+    caseState: null,
+  });
+
+  try {
+    g.window = {};
+    g.localStorage = makeMemStorage();
+    g.sessionStorage = makeMemStorage();
+    useMunshiStore.getState().resetNewCase();
+
+    // 1. Stale UUID returning 404 'Case not found.' recovers cleanly via createCase
+    let updateCalls = 0;
+    let createCalls = 0;
+    MunshiApiClient.updateCase = async () => {
+      updateCalls++;
+      throw {
+        code: 'VALIDATION_FAILED',
+        message: 'Case not found.',
+        requestId: 'req_404',
+        retryable: false,
+      };
+    };
+    MunshiApiClient.createCase = async (input) => {
+      createCalls++;
+      return makeDetail(freshUuid, input.draft);
+    };
+    MunshiApiClient.deleteCase = async () => ({ ok: true });
+
+    const draft1 = makeDraft(staleUuid);
+    useMunshiStore.setState({
+      authStatus: 'authenticated',
+      activeCaseId: staleUuid,
+      draft: draft1,
+      caseState: null,
+      savedCases: [
+        {
+          id: staleUuid,
+          title: 'Stale',
+          isTitleCustom: false,
+          docType: 'grievance',
+          layout: 'letter',
+          lang: 'en-IN',
+          wordCount: 3,
+          isPinned: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ],
+    });
+
+    await useMunshiStore.getState().syncDraftToCloud();
+    const afterRecover = useMunshiStore.getState();
+    assert.equal(updateCalls, 1);
+    assert.equal(createCalls, 1);
+    assert.equal(afterRecover.activeCaseId, freshUuid);
+    assert.equal(afterRecover.draft?.caseId, freshUuid);
+    assert.equal(afterRecover.savedCases.some((c) => c.id === staleUuid), false);
+    assert.equal(afterRecover.savedCases.some((c) => c.id === freshUuid), true);
+
+    // 2. Local non-UUID saved doc opened while authenticated does not keep bogus activeCaseId or hit updateCase
+    useMunshiStore.getState().openSavedDraft({
+      id: 'case_local_only_123',
+      title: 'Local Draft',
+      docType: 'grievance',
+      layout: 'letter',
+      lang: 'en-IN',
+      updatedAt: nowIso,
+      createdAt: nowIso,
+      wordCount: 3,
+      draft: makeDraft('case_local_only_123'),
+      caseState: null,
+    });
+    assert.equal(useMunshiStore.getState().activeCaseId, null);
+
+    // 3. Concurrent syncDraftToCloud calls with activeCaseId === null serialize so createCase runs once
+    updateCalls = 0;
+    createCalls = 0;
+    const secondUuid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    MunshiApiClient.createCase = async (input) => {
+      createCalls++;
+      await new Promise((r) => setTimeout(r, 20));
+      return makeDetail(secondUuid, input.draft);
+    };
+    MunshiApiClient.updateCase = async (id, input) => {
+      updateCalls++;
+      return makeDetail(id, input.draft || makeDraft(id));
+    };
+
+    await Promise.all([
+      useMunshiStore.getState().syncDraftToCloud(),
+      useMunshiStore.getState().syncDraftToCloud(),
+    ]);
+    assert.equal(createCalls, 1);
+    assert.equal(updateCalls, 1);
+    assert.equal(useMunshiStore.getState().activeCaseId, secondUuid);
+
+    // 4. Deleting an active draft while updateCase returns 404 neither logs nor recreates via createCase
+    createCalls = 0;
+    let releaseUpdate!: () => void;
+    const updatePending = new Promise<void>((r) => {
+      releaseUpdate = r;
+    });
+    MunshiApiClient.updateCase = async () => {
+      await updatePending;
+      throw {
+        code: 'VALIDATION_FAILED',
+        message: 'Case not found.',
+        requestId: 'req_deleted',
+        retryable: false,
+      };
+    };
+
+    const syncPromise = useMunshiStore.getState().syncDraftToCloud();
+    useMunshiStore.getState().deleteSavedDraft(secondUuid);
+    releaseUpdate();
+    await syncPromise;
+    await new Promise((r) => setTimeout(r, 15));
+
+    assert.equal(createCalls, 0);
+    assert.equal(useMunshiStore.getState().activeCaseId, null);
+  } finally {
+    MunshiApiClient.updateCase = origUpdateCase;
+    MunshiApiClient.createCase = origCreateCase;
+    MunshiApiClient.deleteCase = origDeleteCase;
+    useMunshiStore.getState().resetNewCase();
+    useMunshiStore.setState({ authStatus: 'unauthenticated', savedCases: [] });
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevLocalStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevLocalStorage;
+    if (prevSessionStorage === undefined) delete g.sessionStorage;
+    else g.sessionStorage = prevSessionStorage;
+  }
 });
 
 
