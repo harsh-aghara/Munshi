@@ -13,6 +13,9 @@ import {
 import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { t } from '@/lib/i18n';
+import { useAttachmentStaging } from '@/hooks/useAttachmentStaging';
+import { AttachmentTray } from '@/components/capture/AttachmentTray';
+import { MAX_ATTACHMENTS_PER_CASE } from '@/lib/document-validation';
 import {
   HelpCircle,
   Volume2,
@@ -21,12 +24,11 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
-  Clock,
-  Layers,
-  ShieldCheck,
-  ChevronRight,
   SkipForward,
   Loader2,
+  Paperclip,
+  X,
+  AlertCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { MissingFact, CaseState, Draft } from '@/contracts';
@@ -40,7 +42,9 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 }) => {
   const {
     caseState,
+    userProfile,
     setCaseState,
+    removeCaseDoc,
     setDraft,
     prefs,
     setLoading,
@@ -57,8 +61,29 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
   const [additionalNote, setAdditionalNote] = useState('');
 
   const recorderRef = useRef<VoiceRecorder | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const toggleMicRef = useRef<() => void>(() => {});
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const existingDocs = caseState?.docs || [];
+  const externalBaseline = {
+    count: existingDocs.length,
+    bytes: 0,
+    pages: existingDocs.reduce((sum, d) => sum + (d.pages || 1), 0),
+  };
+
+  const {
+    attachments: newAttachments,
+    summary,
+    notice: attachmentNotice,
+    isProcessingBatch,
+    addFiles,
+    removeAttachment,
+    clearAll,
+    dismissNotice,
+    processAllStaged,
+    retryAttachment,
+  } = useAttachmentStaging({ externalBaseline });
 
   useEffect(() => {
     const onGlobalToggleMic = () => {
@@ -118,9 +143,9 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
         setRecordSeconds((s) => s + 1);
       }, 1000);
       await recorder.start();
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (timerRef.current) clearInterval(timerRef.current);
-      setError(err);
+      setError(err as import('@/contracts').ApiError);
       setRecordingKey(null);
     }
   };
@@ -152,8 +177,8 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           }));
         }
       }
-    } catch (err: any) {
-      setError(err);
+    } catch (err: unknown) {
+      setError(err as import('@/contracts').ApiError);
     } finally {
       setTranscribingKey(null);
     }
@@ -169,7 +194,6 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     handleStartVoice(targetKey);
   };
 
-  // Core stream drafting execution
   const executeDraftGeneration = async (effectiveCase: CaseState) => {
     setIsDrafting(true);
     const controller = new AbortController();
@@ -187,6 +211,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           tone: prefs.tone || { id: 'formal' },
           params: effectiveCase.params || {},
           today: new Date().toISOString().split('T')[0],
+          senderProfile: userProfile,
         },
         snapshotDraft: initialDraft,
         initialOrbState: 'solving',
@@ -207,7 +232,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     } catch (err: unknown) {
       setEditorActivity(null);
       if (!isAbortError(err)) {
-        setError(err as any);
+        setError(err as import('@/contracts').ApiError);
       }
     } finally {
       setIsDrafting(false);
@@ -215,53 +240,104 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
     }
   };
 
-  // Flow A: User chooses to answer questions and include those facts
-  const handleProceedWithAnswers = async () => {
-    const formattedAnswers = Object.entries(answers)
-      .filter(([_, ans]) => ans.trim().length > 0)
-      .map(([key, answer]) => ({ key, answer: answer.trim() }));
-
-    let effectiveCase = caseState;
-
-    // If answers provided or additional notes provided, update understanding
-    if (formattedAnswers.length > 0 || additionalNote.trim()) {
-      try {
-        setLoading(true, 'Incorporating facts into your case...');
-        const customBriefCombined = additionalNote.trim()
-          ? `${caseState.customBrief || ''}\n[Additional Detail]: ${additionalNote.trim()}`
-          : caseState.customBrief;
-
-        effectiveCase = await MunshiApiClient.understand({
-          docTypeId: caseState.docType,
-          customBrief: customBriefCombined,
-          params: caseState.params,
-          segments: caseState.segments,
-          docs: caseState.docs,
-          inputLang: caseState.inputLang,
-          previousCase: caseState,
-          answers: formattedAnswers.length > 0 ? formattedAnswers : undefined,
-        });
-
-        setCaseState(effectiveCase);
-      } catch (err: any) {
-        console.warn('Understanding update with answers had issue, drafting with current case', err);
-      }
+  const processNewAttachmentsIfAny = async (): Promise<{
+    ok: boolean;
+    updatedCase: CaseState;
+  }> => {
+    const latestCase = useMunshiStore.getState().caseState || caseState;
+    if (newAttachments.length === 0) {
+      return { ok: true, updatedCase: latestCase };
     }
 
-    await executeDraftGeneration(effectiveCase);
+    setLoading(true, 'Reading newly attached documents...');
+    const ocrResult = await processAllStaged();
+    if (ocrResult.aborted || !ocrResult.allSucceeded) {
+      setLoading(false);
+      return { ok: false, updatedCase: latestCase };
+    }
+
+    const updatedCase: CaseState = {
+      ...latestCase,
+      docs: [...latestCase.docs, ...ocrResult.docs],
+    };
+    setCaseState(updatedCase);
+    clearAll();
+    return { ok: true, updatedCase };
   };
 
-  // Flow B: User prefers not to answer them and moves forward directly with draft
+  // Flow A: User answers questions and/or attached new documents -> re-understand -> draft
+  const handleProceedWithAnswers = async () => {
+    const formattedAnswers = Object.entries(answers)
+      .filter(([, ans]) => ans.trim().length > 0)
+      .map(([key, answer]) => ({ key, answer: answer.trim() }));
+
+    setIsDrafting(true);
+    try {
+      const { ok, updatedCase } = await processNewAttachmentsIfAny();
+      if (!ok) {
+        setIsDrafting(false);
+        return;
+      }
+
+      let effectiveCase = updatedCase;
+      const hasNewDocs = updatedCase.docs.length !== caseState.docs.length;
+
+      if (formattedAnswers.length > 0 || additionalNote.trim() || hasNewDocs) {
+        try {
+          setLoading(true, 'Incorporating facts into your case...');
+          const customBriefCombined = additionalNote.trim()
+            ? `${updatedCase.customBrief || ''}\n[Additional Detail]: ${additionalNote.trim()}`
+            : updatedCase.customBrief;
+
+          effectiveCase = await MunshiApiClient.understand({
+            docTypeId: updatedCase.docType,
+            customBrief: customBriefCombined,
+            params: updatedCase.params,
+            segments: updatedCase.segments,
+            docs: updatedCase.docs,
+            inputLang: updatedCase.inputLang,
+            previousCase: updatedCase,
+            answers: formattedAnswers.length > 0 ? formattedAnswers : undefined,
+            senderProfile: userProfile,
+            draftingForSelf: true,
+          });
+
+          setCaseState(effectiveCase);
+        } catch (err: unknown) {
+          console.warn('Understanding update had issue, drafting with current case', err);
+        }
+      }
+
+      await executeDraftGeneration(effectiveCase);
+    } finally {
+      setIsDrafting(false);
+      setLoading(false);
+    }
+  };
+
+  // Flow B: Skip questions (still incorporates any newly staged attachments if present)
   const handleSkipAndDraft = async () => {
-    await executeDraftGeneration(caseState);
+    setIsDrafting(true);
+    try {
+      const { ok, updatedCase } = await processNewAttachmentsIfAny();
+      if (!ok) {
+        setIsDrafting(false);
+        return;
+      }
+      await executeDraftGeneration(updatedCase);
+    } finally {
+      setIsDrafting(false);
+      setLoading(false);
+    }
   };
 
   const hasAnyAnswerFilled =
     Object.values(answers).some((val) => val.trim().length > 0) ||
-    additionalNote.trim().length > 0;
+    additionalNote.trim().length > 0 ||
+    newAttachments.length > 0;
 
   return (
-    <div className="w-full max-w-2xl mx-auto py-6 px-4 space-y-6 animate-in fade-in duration-200">
+    <div className="w-full max-w-2xl mx-auto pt-6 pb-10 px-4 space-y-6 animate-in fade-in duration-200">
       {/* Editorial Header */}
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-munshi-accent-soft text-munshi-accent-strong text-xs font-semibold">
@@ -313,7 +389,6 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                       </p>
                     </div>
 
-                    {/* Audio listen button */}
                     <button
                       type="button"
                       onClick={() => handlePlayQuestion(mf)}
@@ -332,7 +407,6 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                     </button>
                   </div>
 
-                  {/* Input row with speech and text */}
                   <div className="flex items-center gap-2 pl-0 sm:pl-6 min-w-0">
                     <input
                       type="text"
@@ -346,7 +420,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                           ? 'Transcribing audio...'
                           : t('consultation.answer_placeholder', prefs.uiLang)
                       }
-                      className={`flex-1 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                      className={`flex-1 min-w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
                         isTranscribing
                           ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
                           : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
@@ -395,8 +469,8 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-3.5 py-2.5 rounded-xl">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-munshi-success-strong bg-munshi-success-soft border border-munshi-success/30 px-3.5 py-2.5 rounded-xl">
+              <CheckCircle2 className="w-4 h-4 text-munshi-success shrink-0" />
               <span>All essential facts were identified from your prompt!</span>
             </div>
             <div className="space-y-1.5">
@@ -414,7 +488,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                       ? 'Transcribing audio...'
                       : 'e.g., Meter No. 493021, Date of occurrence: 12th October...'
                   }
-                  className={`flex-1 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                  className={`flex-1 min-w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
                     transcribingKey === '__additional_note__'
                       ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
                       : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
@@ -460,6 +534,91 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           </div>
         )}
 
+        {/* Attached Documents Strip (View/Remove existing docs or Stage new supporting docs) */}
+        <div className="pt-3 border-t border-munshi-border space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-munshi-muted whitespace-nowrap">
+              Attachments ({summary.count}/{MAX_ATTACHMENTS_PER_CASE})
+            </span>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              onChange={async (e) => {
+                if (e.target.files?.length) {
+                  await addFiles(e.target.files);
+                }
+                if (fileInputRef.current) fileInputRef.current.value = '';
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={summary.atCapacity || isDrafting || isProcessingBatch}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Paperclip className="h-3.5 w-3.5 text-munshi-accent shrink-0" />
+              <span>Add file</span>
+            </button>
+          </div>
+
+          {attachmentNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-munshi-danger/30 bg-munshi-danger-soft/80 px-3 py-2 text-xs text-munshi-danger">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{attachmentNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissNotice}
+                className="p-0.5 rounded hover:bg-munshi-danger/10 cursor-pointer shrink-0"
+                aria-label="Dismiss"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {existingDocs.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {existingDocs.map((doc) => (
+                <span
+                  key={doc.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-munshi-surface-subtle px-2.5 py-1 text-xs text-munshi-foreground border border-munshi-border max-w-full"
+                >
+                  <FileText className="h-3.5 w-3.5 text-munshi-accent shrink-0" />
+                  <span className="truncate max-w-[180px] font-medium">{doc.name}</span>
+                  <span className="text-[10px] text-munshi-muted shrink-0">({doc.pages}p)</span>
+                  <button
+                    type="button"
+                    disabled={isDrafting || isProcessingBatch}
+                    onClick={() => removeCaseDoc(doc.id)}
+                    aria-label={`Remove ${doc.name}`}
+                    title={`Remove ${doc.name}`}
+                    className="ml-0.5 rounded p-0.5 text-munshi-muted hover:text-munshi-danger transition-colors cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {newAttachments.length > 0 && (
+            <AttachmentTray
+              attachments={newAttachments}
+              summary={summary}
+              isProcessing={isProcessingBatch || isDrafting}
+              onRemove={removeAttachment}
+              onRetry={retryAttachment}
+              onClearAll={clearAll}
+            />
+          )}
+        </div>
+
         {/* Known Facts Accordion / Preview */}
         {caseState.facts.length > 0 && (
           <div className="pt-2 border-t border-munshi-border space-y-2">
@@ -482,12 +641,11 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
 
         {/* Clear Action Footers */}
         <div className="pt-4 border-t border-munshi-border flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Secondary: Skip & Move forward */}
           <Button
             type="button"
             variant="secondary"
             size="md"
-            disabled={isDrafting}
+            disabled={isDrafting || isProcessingBatch}
             onClick={handleSkipAndDraft}
             icon={<SkipForward className="w-4 h-4 text-munshi-muted" />}
             iconPosition="left"
@@ -496,21 +654,18 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
             Skip to Draft
           </Button>
 
-          {/* Primary: Include facts and draft */}
           <Button
             type="button"
             variant="primary"
             size="md"
-            disabled={isDrafting}
-            isLoading={isDrafting}
+            disabled={isDrafting || isProcessingBatch}
+            isLoading={isDrafting || isProcessingBatch}
             onClick={handleProceedWithAnswers}
             icon={<ArrowRight className="w-4 h-4" />}
             iconPosition="right"
             className="w-full sm:w-auto px-6 py-2.5 font-medium"
           >
-            {hasAnyAnswerFilled
-              ? 'Include Details & Draft'
-              : 'Draft Document'}
+            {hasAnyAnswerFilled ? 'Include Details & Draft' : 'Draft Document'}
           </Button>
         </div>
       </div>

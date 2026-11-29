@@ -291,6 +291,7 @@ export const EditorWorkspace: React.FC = () => {
           today: new Date().toISOString().split('T')[0],
           toneChange: { id: toneId },
           currentDraft: snapshot || undefined,
+          senderProfile: userProfile,
         },
         snapshotDraft: snapshot,
         initialOrbState: 'solving',
