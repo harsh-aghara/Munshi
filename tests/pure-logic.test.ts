@@ -676,6 +676,121 @@ test('sanitizeOcrMarkdown strips inline base64 payloads, collapses loops, and bo
   assert.match(cleaned, /repeated lines omitted/);
 });
 
+test('sanitizeOcrMarkdown strips VLM icon/logo essays before truncation so middle fields remain intact', () => {
+  const makeIconEssay = (desc: string) =>
+    [
+      '![icon](data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==)',
+      '',
+      `*The image features ${desc}. This icon has *clear* contrast.`,
+      '',
+      '### Analysis and Description:',
+      '1. **Color Scheme**: High contrast minimalist layout for accessibility.',
+      '2. **Visual Design**: Often used in modern interfaces.',
+      '',
+      '### Contextual Knowledge:',
+      'Useful across mobile applications for clear user guidance. '.repeat(60),
+      '',
+      '### Conclusion:',
+      'Overall a clean and easily recognizable UI element.*',
+    ].join('\n');
+
+  const raw = [
+    makeIconEssay('a simple green circle with a white back arrow'),
+    'Transaction Successful',
+    '04:17 pm on 11 Oct 2026',
+    makeIconEssay('a blue avatar circle with initials H and L'),
+    'Paid to ACME SERVICES PVT LTD',
+    '₹40.01',
+    'care@acmeservices.in',
+    makeIconEssay('a stylized list menu icon'),
+    'Debited from: HDFC Bank XX9012',
+    'UTR: 628511998877',
+    makeIconEssay('an upward caret symbol'),
+    'Transaction ID: TXN261011161749',
+    makeIconEssay('two overlapping document pages'),
+    'Share Receipt',
+  ].join('\n\n');
+
+  assert.ok(raw.length > MAX_OCR_MARKDOWN_CHARS, 'Fixture should exceed cap before VLM cleanup');
+
+  const cleaned = sanitizeOcrMarkdown(raw);
+  assert.ok(cleaned.length < 1000, `Expected compact clean output, got ${cleaned.length} chars`);
+  assert.equal(cleaned.includes('[... middle excerpt omitted for length ...]'), false);
+  assert.equal(cleaned.includes('Analysis and Description'), false);
+  assert.equal(cleaned.includes('[image omitted]'), false);
+  assert.match(cleaned, /Transaction Successful/);
+  assert.match(cleaned, /Debited from: HDFC Bank XX9012/);
+  assert.match(cleaned, /UTR: 628511998877/);
+  assert.match(cleaned, /Transaction ID: TXN261011161749/);
+});
+
+test('sanitizeOcrMarkdown preserves legal italic notes, factual image notes, and pure-photo summaries', () => {
+  const invoiceWithNotes = [
+    '![logo](images/company_logo.png)',
+    '',
+    '*The image depicts a golden emblem on white paper.\n\n### Analysis:\nMinimalistic corporate crest.\n\n### Conclusion:\nClean logo.*',
+    '',
+    'Invoice #INV-889 | Balance Due: ₹4,500',
+    '',
+    '![stamp](images/stamp.png)',
+    '',
+    '*The image shows a rubber stamp reading "PAID ₹4,500 on 14/10/2026, Ref 98234120".\n\n### Conclusion:\nOfficial circular seal.*',
+    '',
+    '![sig](images/signature.png)',
+    '',
+    '*All disputes subject to Ahmedabad jurisdiction.*',
+  ].join('\n');
+
+  const cleanedInvoice = sanitizeOcrMarkdown(invoiceWithNotes);
+  assert.equal(cleanedInvoice.includes('golden emblem'), false);
+  assert.match(cleanedInvoice, /Invoice #INV-889/);
+  assert.match(cleanedInvoice, /\[Image note: The image shows a rubber stamp reading "PAID ₹4,500 on 14\/10\/2026, Ref 98234120"\.\]/);
+  assert.match(cleanedInvoice, /\*All disputes subject to Ahmedabad jurisdiction\.\*/);
+
+  const purePhotoOnly = [
+    '![photo](data:image/jpeg;base64,/9j/4AAQ)',
+    '',
+    '*The image shows a cracked wall with heavy water seepage near the main electrical panel.',
+    '',
+    '### Analysis:',
+    'Moisture staining is visible across the upper plaster layer.',
+    '',
+    '### Conclusion:',
+    'Indicates potential plumbing leakage.*',
+  ].join('\n');
+
+  const cleanedPhoto = sanitizeOcrMarkdown(purePhotoOnly);
+  assert.match(cleanedPhoto, /^\[Image summary: The image shows a cracked wall/);
+  assert.equal(cleanedPhoto.includes('### Analysis'), false);
+});
+
+test('sanitizeOcrMarkdown strips pre-truncated split VLM captions without eating following text', () => {
+  const preTruncated = [
+    '[image omitted]',
+    '',
+    '*The image depicts two overlapping rectangles representing a document.',
+    '',
+    '### Analysis and Description:',
+    '- **Usage**: Used to open or edit files.',
+    '',
+    '[... middle excerpt omitted for length ...]',
+    '',
+    'and creativity in digital interfaces.',
+    '',
+    '### Conclusion:',
+    'A clear minimalist file icon.*',
+    '',
+    'Split Expense',
+    'Reference: ABC-778899',
+  ].join('\n');
+
+  const cleaned = sanitizeOcrMarkdown(preTruncated);
+  assert.equal(cleaned.includes('overlapping rectangles'), false);
+  assert.equal(cleaned.includes('### Conclusion'), false);
+  assert.match(cleaned, /Split Expense/);
+  assert.match(cleaned, /Reference: ABC-778899/);
+});
+
 test('extractMarkdownFromVisionPayload extracts multi-page ZIP markdown and rejects binary non-ZIPs', () => {
   const hugeBase64 = 'B'.repeat(160_000);
   const zip = makeStoredZip([
