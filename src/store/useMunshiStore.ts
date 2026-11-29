@@ -287,13 +287,51 @@ function loadInitialSession(): PersistedSession {
   };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isCaseNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown };
+  return (
+    e.code === 'VALIDATION_FAILED' &&
+    typeof e.message === 'string' &&
+    /case not found/i.test(e.message)
+  );
+}
+
 let cloudSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let profileSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let cloudSyncEpoch = 0;
+let inFlightCloudSync: Promise<void> | null = null;
+const deletedCloudCaseIds = new Set<string>();
+
+function cancelScheduledCloudDraftSave(): void {
+  if (cloudSaveTimer) {
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+  }
+}
+
+function cancelScheduledCloudProfileSave(): void {
+  if (profileSaveTimer) {
+    clearTimeout(profileSaveTimer);
+    profileSaveTimer = null;
+  }
+}
+
+function markCloudCaseDeleted(caseId: string): void {
+  deletedCloudCaseIds.add(caseId);
+  if (deletedCloudCaseIds.size > 50) {
+    const oldest = deletedCloudCaseIds.values().next().value;
+    if (oldest) deletedCloudCaseIds.delete(oldest);
+  }
+}
 
 function scheduleCloudDraftSave(delayMs = 1200): void {
   if (typeof window === 'undefined') return;
-  if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+  cancelScheduledCloudDraftSave();
   cloudSaveTimer = setTimeout(() => {
+    cloudSaveTimer = null;
     void useMunshiStore.getState().syncDraftToCloud();
   }, delayMs);
 }
@@ -367,17 +405,25 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const prevUserId = get().authUser?.id;
     if (user) {
       const isNewSessionUser = prevUserId !== user.id;
+      if (isNewSessionUser) {
+        cancelScheduledCloudDraftSave();
+        cloudSyncEpoch++;
+        deletedCloudCaseIds.clear();
+      }
       set({
         authUser: user,
         authStatus: 'authenticated',
         isAccessDenied: false,
         showSignInModal: false,
-        ...(isNewSessionUser ? { isProfileLoaded: false } : {}),
+        ...(isNewSessionUser ? { isProfileLoaded: false, activeCaseId: null } : {}),
       });
       if (isNewSessionUser) {
         void get().loadCloudData();
       }
     } else {
+      cancelScheduledCloudDraftSave();
+      cancelScheduledCloudProfileSave();
+      cloudSyncEpoch++;
       set({
         authUser: null,
         authStatus: 'unauthenticated',
@@ -413,8 +459,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   signOutUser: async () => {
-    if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
-    if (profileSaveTimer) clearTimeout(profileSaveTimer);
+    cancelScheduledCloudDraftSave();
+    cancelScheduledCloudProfileSave();
+    cloudSyncEpoch++;
+    deletedCloudCaseIds.clear();
     try {
       const { signOut } = await import('@/lib/auth-client');
       await signOut();
@@ -452,48 +500,135 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   syncDraftToCloud: async (draftToSave) => {
-    const state = get();
-    const targetDraft = draftToSave ?? state.draft;
-    if (
-      typeof window === 'undefined' ||
-      state.authStatus !== 'authenticated' ||
-      !targetDraft ||
-      targetDraft.blocks.length === 0
-    ) {
+    const callTimeEpoch = cloudSyncEpoch;
+
+    while (inFlightCloudSync) {
+      try {
+        await inFlightCloudSync;
+      } catch {
+        // Prior sync failure was already handled inside runSync
+      }
+    }
+
+    if (cloudSyncEpoch !== callTimeEpoch) {
       return;
     }
 
-    try {
-      set({ isSavingCloud: true });
-      const { MunshiApiClient } = await import('@/lib/api-client');
+    const runSync = async (): Promise<void> => {
+      const state = get();
+      const targetDraft = draftToSave ?? state.draft;
+      if (
+        typeof window === 'undefined' ||
+        state.authStatus !== 'authenticated' ||
+        !targetDraft ||
+        targetDraft.blocks.length === 0
+      ) {
+        return;
+      }
 
-      if (state.activeCaseId) {
-        const updated = await MunshiApiClient.updateCase(state.activeCaseId, {
-          draft: targetDraft,
-          caseState: state.caseState,
+      const epoch = cloudSyncEpoch;
+      const candidateCaseId = state.activeCaseId;
+      if (
+        (candidateCaseId && deletedCloudCaseIds.has(candidateCaseId)) ||
+        (targetDraft.caseId && deletedCloudCaseIds.has(targetDraft.caseId))
+      ) {
+        return;
+      }
+
+      const applySyncedCase = (
+        detail: import('@/contracts').CaseDetail,
+        replacePrepend: boolean,
+        staleIdToDrop?: string,
+      ) => {
+        if (cloudSyncEpoch !== epoch || deletedCloudCaseIds.has(detail.id)) {
+          set({ isSavingCloud: false });
+          return;
+        }
+        const summary = toCaseSummary(detail);
+        set((prev) => {
+          if (cloudSyncEpoch !== epoch || prev.authStatus !== 'authenticated') {
+            return { isSavingCloud: false };
+          }
+          const filteredCases = prev.savedCases.filter(
+            (c) => c.id !== detail.id && c.id !== staleIdToDrop,
+          );
+          const hasExisting = prev.savedCases.some((c) => c.id === detail.id);
+          return {
+            isSavingCloud: false,
+            activeCaseId: detail.id,
+            lastSavedAt: new Date(detail.updatedAt),
+            draft: prev.draft ? { ...prev.draft, caseId: detail.id } : prev.draft,
+            caseState: prev.caseState ? { ...prev.caseState, caseId: detail.id } : prev.caseState,
+            savedCases: replacePrepend
+              ? [summary, ...filteredCases]
+              : hasExisting
+                ? prev.savedCases.map((c) => (c.id === detail.id ? summary : c))
+                : [summary, ...filteredCases],
+          };
         });
-        const summary = toCaseSummary(updated);
-        set((prev) => ({
-          isSavingCloud: false,
-          lastSavedAt: new Date(updated.updatedAt),
-          savedCases: prev.savedCases.map((c) => (c.id === updated.id ? summary : c)),
-        }));
-      } else {
+      };
+
+      try {
+        set({ isSavingCloud: true });
+        const { MunshiApiClient } = await import('@/lib/api-client');
+
+        let staleIdToDrop: string | undefined;
+
+        if (candidateCaseId) {
+          if (UUID_RE.test(candidateCaseId)) {
+            try {
+              const updated = await MunshiApiClient.updateCase(candidateCaseId, {
+                draft: targetDraft,
+                caseState: state.caseState,
+              });
+              applySyncedCase(updated, false);
+              return;
+            } catch (err) {
+              if (!isCaseNotFoundError(err)) {
+                throw err;
+              }
+              // Bail silently if user closed, reset, deleted, or signed out while PATCH was in flight
+              if (cloudSyncEpoch !== epoch || deletedCloudCaseIds.has(candidateCaseId)) {
+                set({ isSavingCloud: false });
+                return;
+              }
+              // Stale/missing DB case on an active open draft: clear stale ID and recreate cleanly
+              staleIdToDrop = candidateCaseId;
+              set((prev) => ({
+                activeCaseId: prev.activeCaseId === candidateCaseId ? null : prev.activeCaseId,
+                savedCases: prev.savedCases.filter((c) => c.id !== candidateCaseId),
+              }));
+            }
+          } else {
+            // Non-UUID local draft IDs cannot be patched via /api/cases/[uuid]; promote via createCase
+            staleIdToDrop = candidateCaseId;
+          }
+        }
+
+        if (cloudSyncEpoch !== epoch) {
+          set({ isSavingCloud: false });
+          return;
+        }
+
         const created = await MunshiApiClient.createCase({
           draft: targetDraft,
           caseState: state.caseState,
         });
-        const summary = toCaseSummary(created);
-        set((prev) => ({
-          isSavingCloud: false,
-          activeCaseId: created.id,
-          lastSavedAt: new Date(created.updatedAt),
-          savedCases: [summary, ...prev.savedCases.filter((c) => c.id !== created.id)],
-        }));
+        applySyncedCase(created, true, staleIdToDrop);
+      } catch (err) {
+        set({ isSavingCloud: false });
+        console.error('Failed to sync draft to cloud', err);
       }
-    } catch (err) {
-      set({ isSavingCloud: false });
-      console.error('Failed to sync draft to cloud', err);
+    };
+
+    const task = runSync();
+    inFlightCloudSync = task;
+    try {
+      await task;
+    } finally {
+      if (inFlightCloudSync === task) {
+        inFlightCloudSync = null;
+      }
     }
   },
 
@@ -525,6 +660,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   openCloudCase: async (caseId) => {
+    cancelScheduledCloudDraftSave();
+    cloudSyncEpoch++;
+    deletedCloudCaseIds.delete(caseId);
     const { MunshiApiClient } = await import('@/lib/api-client');
     const detail = await MunshiApiClient.getCase(caseId);
     const caseState = detail.caseState ?? null;
@@ -844,6 +982,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   setShowCustomTypeModal: (show) => set({ showCustomTypeModal: show }),
 
   resetNewCase: () => {
+    cancelScheduledCloudDraftSave();
+    cloudSyncEpoch++;
     clearSession();
     set({
       activeCaseId: null,
@@ -871,6 +1011,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   closeActiveDraft: () => {
+    cancelScheduledCloudDraftSave();
+    cloudSyncEpoch++;
     clearSession();
     set({
       activeCaseId: null,
@@ -900,10 +1042,15 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   },
 
   openSavedDraft: (savedDoc) => {
+    cancelScheduledCloudDraftSave();
+    cloudSyncEpoch++;
     const caseState = savedDoc.caseState || null;
+    const isAuth = get().authStatus === 'authenticated';
+    const nextActiveCaseId =
+      isAuth && !UUID_RE.test(savedDoc.id) ? null : savedDoc.id;
     persistSession({ caseState, draft: savedDoc.draft, contacts: [] });
     set({
-      activeCaseId: savedDoc.id,
+      activeCaseId: nextActiveCaseId,
       draft: savedDoc.draft,
       draftHistory: [savedDoc.draft],
       draftHistoryIndex: 0,
@@ -915,15 +1062,26 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
 
   deleteSavedDraft: (docId) => {
     const state = get();
+    const isDeletingActive =
+      state.activeCaseId === docId || state.draft?.caseId === docId;
+    if (isDeletingActive) {
+      cancelScheduledCloudDraftSave();
+      cloudSyncEpoch++;
+    }
     if (state.authStatus === 'authenticated') {
+      markCloudCaseDeleted(docId);
       set((prev) => ({
         savedCases: prev.savedCases.filter((c) => c.id !== docId),
       }));
-      void import('@/lib/api-client').then(({ MunshiApiClient }) =>
-        MunshiApiClient.deleteCase(docId).catch((err) =>
-          console.error('Failed to delete cloud case', err),
-        ),
-      );
+      if (UUID_RE.test(docId)) {
+        void import('@/lib/api-client').then(({ MunshiApiClient }) =>
+          MunshiApiClient.deleteCase(docId).catch((err) => {
+            if (!isCaseNotFoundError(err)) {
+              console.error('Failed to delete cloud case', err);
+            }
+          }),
+        );
+      }
     }
     const updatedDocs = deleteSavedDocument(docId);
     if (get().activeCaseId === docId || get().draft?.caseId === docId) {
