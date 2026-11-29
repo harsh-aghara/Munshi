@@ -150,6 +150,7 @@ export interface MunshiStoreState {
   setCaseState: (
     state: CaseState | null | ((prev: CaseState | null) => CaseState | null),
   ) => void;
+  removeCaseDoc: (docId: string) => void;
   setDraft: (draft: Draft | null, addToHistory?: boolean) => void;
   undoDraft: () => void;
   redoDraft: () => void;
@@ -229,7 +230,26 @@ function readStorageJson<T>(key: string, storage: 'local' | 'session' = 'local')
 }
 
 function persistSession(session: PersistedSession): void {
-  writeStorageItem(SESSION_STORAGE_KEY, JSON.stringify(session), 'session');
+  const serialized = JSON.stringify(session);
+  if (serialized.length <= 3_500_000) {
+    writeStorageItem(SESSION_STORAGE_KEY, serialized, 'session');
+    return;
+  }
+
+  // Guard browser sessionStorage quota when multiple large OCR attachments exist
+  const trimmedSession: PersistedSession = {
+    ...session,
+    caseState: session.caseState
+      ? {
+          ...session.caseState,
+          docs: session.caseState.docs.map((d) => ({
+            ...d,
+            markdown: d.markdown.slice(0, 6_000),
+          })),
+        }
+      : null,
+  };
+  writeStorageItem(SESSION_STORAGE_KEY, JSON.stringify(trimmedSession), 'session');
 }
 
 function clearSession(): void {
@@ -651,8 +671,54 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   setCaseState: (updater) =>
     set((state) => {
       const nextCaseState = typeof updater === 'function' ? updater(state.caseState) : updater;
-      persistSession({ caseState: nextCaseState, draft: state.draft, contacts: state.contacts });
-      return { caseState: nextCaseState };
+      const nextContacts = nextCaseState ? nextCaseState.contacts : [];
+      persistSession({ caseState: nextCaseState, draft: state.draft, contacts: nextContacts });
+      return { caseState: nextCaseState, contacts: nextContacts };
+    }),
+
+  removeCaseDoc: (docId) =>
+    set((state) => {
+      if (!state.caseState) return state;
+      const removedEvidenceIds = new Set(
+        state.caseState.evidence.filter((e) => e.docId === docId).map((e) => e.id),
+      );
+      const nextDocs = state.caseState.docs.filter((d) => d.id !== docId);
+      const nextEvidence = state.caseState.evidence.filter((e) => e.docId !== docId);
+      const nextFacts = state.caseState.facts
+        .map((f) => {
+          const hadDocEvidence = f.evidenceIds.some((id) => removedEvidenceIds.has(id));
+          const remainingIds = f.evidenceIds.filter((id) => !removedEvidenceIds.has(id));
+          if (hadDocEvidence && remainingIds.length === 0 && f.status === 'extracted') {
+            return null;
+          }
+          return remainingIds.length === f.evidenceIds.length
+            ? f
+            : { ...f, evidenceIds: remainingIds };
+        })
+        .filter((f): f is NonNullable<typeof f> => f !== null);
+      const nextContacts = state.caseState.contacts.filter(
+        (c) => !c.id.startsWith(`cnt_${docId}_`),
+      );
+      const nextCaseState: CaseState = {
+        ...state.caseState,
+        docs: nextDocs,
+        evidence: nextEvidence,
+        facts: nextFacts,
+        contacts: nextContacts,
+      };
+      const nextFocused =
+        state.focusedEvidenceId && removedEvidenceIds.has(state.focusedEvidenceId)
+          ? null
+          : state.focusedEvidenceId;
+      persistSession({ caseState: nextCaseState, draft: state.draft, contacts: nextContacts });
+      if (state.authStatus === 'authenticated' && state.activeCaseId) {
+        scheduleCloudDraftSave(400);
+      }
+      return {
+        caseState: nextCaseState,
+        contacts: nextContacts,
+        focusedEvidenceId: nextFocused,
+      };
     }),
 
   setDraft: (newDraft, addToHistory = true) =>

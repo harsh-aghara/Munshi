@@ -78,7 +78,12 @@ import {
   sanitizeOcrMarkdown,
   MAX_OCR_MARKDOWN_CHARS,
 } from '../src/server/text-budget.ts';
-import { extractMarkdownFromVisionPayload } from '../src/server/sarvam/vision.ts';
+import {
+  extractMarkdownFromVisionPayload,
+  validateFileMagic,
+  inspectPdfBeforeUpload,
+  MAX_ZIP_ENTRIES,
+} from '../src/server/sarvam/vision.ts';
 import {
   getUserProfileWarnings,
   validateDocumentTitle,
@@ -86,6 +91,12 @@ import {
   validateUserProfile,
   validateUserProfileField,
 } from '../src/lib/validation.ts';
+import {
+  inspectDocumentMagic,
+  inspectPdfStructure,
+} from '../src/lib/pdf-inspect.ts';
+import { buildBudgetedDocumentContext } from '../src/server/context/builder.ts';
+import zlib from 'node:zlib';
 
 // ── 1. Email Regex & OCR Normalization ───────────────────────────────────────
 
@@ -914,4 +925,212 @@ test('Zod document rename validation: enforces uniqueness, max length, and reser
   const nearLimit = validateDocumentTitle('a'.repeat(150), 'RTI Draft');
   assert.equal(nearLimit.success, true);
   assert.equal(nearLimit.warning, '10 characters remaining.');
+});
+
+// ── 12. Anti-ZIP, Magic Bytes, PDF Page Inspection & Budgeted Multi-Doc ─────
+
+function makeDeflatedZipBomb(): Uint8Array {
+  const utf8 = new TextEncoder();
+  const nameBytes = utf8.encode('document.md');
+  const rawBytes = utf8.encode('A'.repeat(1_500_000)); // > 1 MB entry limit
+  const compBytes = new Uint8Array(zlib.deflateRawSync(rawBytes));
+
+  const local = new Uint8Array(30 + nameBytes.length + compBytes.length);
+  const lv = new DataView(local.buffer);
+  lv.setUint32(0, 0x04034b50, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(8, 8, true); // deflate
+  lv.setUint32(18, compBytes.length, true);
+  lv.setUint32(22, rawBytes.length, true);
+  lv.setUint16(26, nameBytes.length, true);
+  local.set(nameBytes, 30);
+  local.set(compBytes, 30 + nameBytes.length);
+
+  const cd = new Uint8Array(46 + nameBytes.length);
+  const cv = new DataView(cd.buffer);
+  cv.setUint32(0, 0x02014b50, true);
+  cv.setUint16(4, 20, true);
+  cv.setUint16(6, 20, true);
+  cv.setUint16(10, 8, true);
+  cv.setUint32(20, compBytes.length, true);
+  cv.setUint32(24, rawBytes.length, true);
+  cv.setUint16(28, nameBytes.length, true);
+  cv.setUint32(42, 0, true);
+  cd.set(nameBytes, 46);
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, 1, true);
+  ev.setUint16(10, 1, true);
+  ev.setUint32(12, cd.length, true);
+  ev.setUint32(16, local.length, true);
+
+  const out = new Uint8Array(local.length + cd.length + eocd.length);
+  out.set(local, 0);
+  out.set(cd, local.length);
+  out.set(eocd, local.length + cd.length);
+  return out;
+}
+
+test('Magic-byte validator rejects ZIP/archive payloads (even renamed) and accepts PDF/PNG/JPEG/WebP', () => {
+  const zipHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  const gzipHeader = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00]);
+  const webpHeader = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  ]);
+  const pdfHeader = new TextEncoder().encode('%PDF-1.7\n');
+
+  const zipRes = inspectDocumentMagic(zipHeader);
+  assert.equal(zipRes.valid, false);
+  if (!zipRes.valid) assert.equal(zipRes.archiveKind, 'zip');
+
+  const gzipRes = inspectDocumentMagic(gzipHeader);
+  assert.equal(gzipRes.valid, false);
+  if (!gzipRes.valid) assert.equal(gzipRes.archiveKind, 'gzip');
+
+  assert.throws(() => validateFileMagic(zipHeader), /Archive files/);
+  assert.equal(validateFileMagic(webpHeader), 'webp');
+  assert.equal(validateFileMagic(pdfHeader), 'pdf');
+});
+
+test('PDF pre-flight detects page counts, rejects >10 page PDFs and encrypted PDFs', () => {
+  const validFivePagePdf = new TextEncoder().encode(
+    '%PDF-1.4\n1 0 obj << /Type /Pages /Count 5 /Kids [] >> endobj\n%%EOF',
+  );
+  const info5 = inspectPdfStructure(validFivePagePdf);
+  assert.equal(info5.pageCount, 5);
+  assert.equal(info5.encrypted, false);
+  assert.equal(inspectPdfBeforeUpload(validFivePagePdf), 5);
+
+  const hugePdf = new TextEncoder().encode(
+    '%PDF-1.4\n1 0 obj << /Count 1500 /Type /Pages /Kids [] >> endobj\n%%EOF',
+  );
+  assert.equal(inspectPdfStructure(hugePdf).pageCount, 1500);
+  assert.throws(() => inspectPdfBeforeUpload(hugePdf), /exceeding the maximum 10-page limit/);
+
+  const encryptedPdf = new TextEncoder().encode(
+    '%PDF-1.7\n1 0 obj << /Type /Pages /Count 2 >> endobj\ntrailer << /Encrypt 5 0 R >>',
+  );
+  assert.equal(inspectPdfStructure(encryptedPdf).encrypted, true);
+  assert.throws(() => inspectPdfBeforeUpload(encryptedPdf), /encrypted PDFs are not supported/i);
+});
+
+test('Upstream ZIP unpacker blocks zip bombs and excessive entry counts while ignoring non-markdown entries', () => {
+  const bombZip = makeDeflatedZipBomb();
+  assert.throws(
+    () => extractMarkdownFromVisionPayload(bombZip, 'application/zip'),
+    /uncompressed size limit|decompression limit|ratio/i,
+  );
+
+  const manyEntries = Array.from({ length: MAX_ZIP_ENTRIES + 1 }, (_, i) => ({
+    name: `p${i}.md`,
+    content: 'hi',
+  }));
+  const tooManyZip = makeStoredZip(manyEntries);
+  assert.throws(
+    () => extractMarkdownFromVisionPayload(tooManyZip, 'application/zip'),
+    /maximum entry limit/i,
+  );
+
+  const mixedZip = makeStoredZip([
+    { name: '../secret.txt', content: 'should ignore' },
+    { name: 'image.png', content: 'binary noise' },
+    { name: 'page_1.md', content: 'Consumer ID: 88776655' },
+  ]);
+  const extracted = extractMarkdownFromVisionPayload(mixedZip, 'application/zip');
+  assert.match(extracted, /Consumer ID: 88776655/);
+  assert.equal(extracted.includes('should ignore'), false);
+});
+
+test('buildBudgetedDocumentContext keeps full text when under budget and ranks excerpts when over budget', () => {
+  const shortReceipt = 'UPI Receipt TXN-5544 Amount ₹2,100 paid on 10 Nov 2026.';
+  const longDocBody = Array.from({ length: 40 }, (_, i) =>
+    i === 18
+      ? 'CRITICAL DISPUTED CHARGE: Meter No. M-90210 billed ₹14,280 instead of ₹2,100.'
+      : `Paragraph ${i + 1}: Routine municipal tariff schedule regulatory clause and terms.`,
+  ).join('\n\n');
+
+  const smallFit = buildBudgetedDocumentContext({
+    queryText: 'electricity bill dispute',
+    docs: [
+      { id: 'd1', name: 'receipt.jpg', pages: 1, markdown: shortReceipt },
+      { id: 'd2', name: 'bill.pdf', pages: 2, markdown: 'Header Consumer 101\nTotal ₹14,280' },
+    ],
+    tokenBudget: 2_000,
+  });
+  assert.equal(smallFit.usedExcerptSelection, false);
+  assert.match(smallFit.formattedContext, /UPI Receipt TXN-5544/);
+
+  const tightFit = buildBudgetedDocumentContext({
+    queryText: 'disputed meter charge M-90210 ₹14,280',
+    docs: [
+      { id: 'd1', name: 'receipt.jpg', pages: 1, markdown: shortReceipt },
+      { id: 'd2', name: 'dense_bill.pdf', pages: 8, markdown: longDocBody },
+    ],
+    tokenBudget: 350,
+  });
+  assert.equal(tightFit.usedExcerptSelection, true);
+  assert.ok(estimateTokens(tightFit.formattedContext) <= 350);
+  assert.match(tightFit.formattedContext, /TXN-5544/);
+  assert.match(tightFit.formattedContext, /M-90210/);
+});
+
+test('Prompts include senderProfile fallback and attachment manifest for enclosures', () => {
+  const understandPrompt = buildUnderstandUserPrompt({
+    docTypeId: 'auto',
+    customBrief: 'Complain about this inflated bill',
+    segments: [],
+    docs: [{ id: 'doc_1', name: 'bescom_bill.pdf', pages: 2, markdown: 'Consumer 998811 ₹14,000' }],
+    inputLang: 'en-IN',
+    senderProfile: {
+      fullName: 'Asha Patel',
+      email: 'asha@example.com',
+      phone: '9876543210',
+      address: 'Navrangpura, Ahmedabad',
+    },
+    draftingForSelf: true,
+  });
+  assert.match(understandPrompt, /<sender_profile>/);
+  assert.match(understandPrompt, /Asha Patel/);
+
+  const omittedWhenOnBehalf = buildUnderstandUserPrompt({
+    docTypeId: 'auto',
+    customBrief: 'Write for my uncle',
+    segments: [],
+    docs: [],
+    inputLang: 'en-IN',
+    senderProfile: { fullName: 'Asha Patel' },
+    draftingForSelf: false,
+  });
+  assert.equal(omittedWhenOnBehalf.includes('<sender_profile>'), false);
+
+  const { userPrompt: draftPrompt } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c_encl',
+      docType: 'billing_dispute',
+      docTypeSource: 'auto',
+      params: {},
+      inputLang: 'en-IN',
+      segments: [],
+      customBrief: 'Dispute overbilled amount',
+      evidence: [],
+      docs: [
+        { id: 'd1', name: 'electricity_bill_nov.pdf', pages: 2, markdown: 'Amount Due: ₹14,000' },
+        { id: 'd2', name: 'upi_receipt.jpg', pages: 1, markdown: 'Paid ₹2,100' },
+      ],
+      facts: [],
+      missing: [],
+      contacts: [],
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'formal' },
+    params: {},
+    today: '2026-11-29',
+  });
+  assert.match(draftPrompt, /ATTACHED DOCUMENTS/);
+  assert.match(draftPrompt, /electricity_bill_nov\.pdf \(2 pages\)/);
+  assert.match(draftPrompt, /upi_receipt\.jpg \(1 page\)/);
+  assert.match(draftPrompt, /ATTACHMENT CONTEXT:/);
 });

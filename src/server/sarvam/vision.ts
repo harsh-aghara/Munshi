@@ -1,8 +1,9 @@
 /**
  * Document reading and Vision wrapper.
- * - Validates file types by magic bytes (PDF, PNG, JPG)
- * - Page count limits (at most 10 pages)
+ * - Validates file types by magic bytes (PDF, PNG, JPG, WebP; blocks archives)
+ * - Pre-flight PDF page count & encryption checks (max 10 pages before calling Sarvam)
  * - Runs Sarvam Vision / OCR
+ * - Safely unpacks Sarvam's upstream markdown archive with strict ZIP bounds
  * - Extracts contacts and fields
  * - In-memory job state tracker for polling
  */
@@ -12,47 +13,124 @@ import type { Contact, Fact } from '@/contracts';
 import { AppError } from '../errors';
 import { log } from '../logger';
 import { sanitizeOcrMarkdown } from '../text-budget';
+import { MAX_PDF_PAGES_PER_DOC } from '@/lib/document-validation';
+import {
+  inspectDocumentMagic,
+  inspectPdfStructure,
+  type ValidBinaryKind,
+} from '@/lib/pdf-inspect';
 import zlib from 'node:zlib';
 
-export type AllowedFileType = 'pdf' | 'png' | 'jpeg';
+export type AllowedFileType = ValidBinaryKind;
+
+export const MAX_VISION_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_ZIP_ENTRIES = 64;
+export const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 1 * 1024 * 1024; // 1 MB
+export const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 4 * 1024 * 1024; // 4 MB
+export const MAX_ZIP_COMPRESSION_RATIO = 100;
 
 /**
  * Validates file magic bytes against supported binary signatures.
+ * Explicitly rejects ZIP/archive headers even if renamed to .pdf or .jpg.
  */
 export function validateFileMagic(buffer: Uint8Array): AllowedFileType {
-  if (buffer.length < 4) {
-    throw new AppError('FILE_UNSUPPORTED', 'File is too small or corrupted.');
+  const result = inspectDocumentMagic(buffer);
+  if (!result.valid) {
+    throw new AppError('FILE_UNSUPPORTED', result.error);
+  }
+  return result.kind;
+}
+
+/**
+ * Inspects compressed /ObjStm streams inside PDF 1.5+ files when plaintext dictionaries
+ * did not expose the page tree, using strict memory/stream limits.
+ */
+function countPagesInCompressedObjectStreams(buffer: Uint8Array): number {
+  const latin1 = new TextDecoder('latin1').decode(buffer);
+  let maxPages = 0;
+  let leafPages = 0;
+  let inspectedStreams = 0;
+
+  let cursor = 0;
+  while (cursor < latin1.length && inspectedStreams < 32) {
+    const streamIdx = latin1.indexOf('stream', cursor);
+    if (streamIdx === -1) break;
+
+    const dictWindow = latin1.slice(Math.max(0, streamIdx - 320), streamIdx);
+    const endIdx = latin1.indexOf('endstream', streamIdx + 6);
+    if (endIdx === -1) break;
+
+    if (/\/ObjStm\b/.test(dictWindow) && /\/FlateDecode\b/.test(dictWindow)) {
+      inspectedStreams++;
+      let dataStart = streamIdx + 6;
+      if (latin1[dataStart] === '\r' && latin1[dataStart + 1] === '\n') dataStart += 2;
+      else if (latin1[dataStart] === '\n' || latin1[dataStart] === '\r') dataStart += 1;
+
+      let dataEnd = endIdx;
+      while (dataEnd > dataStart && (latin1[dataEnd - 1] === '\n' || latin1[dataEnd - 1] === '\r')) {
+        dataEnd--;
+      }
+
+      if (dataEnd > dataStart && dataEnd - dataStart <= 512 * 1024) {
+        try {
+          const compressed = buffer.subarray(dataStart, dataEnd);
+          const inflated = zlib.inflateSync(compressed, { maxOutputLength: 512 * 1024 });
+          const text = new TextDecoder('latin1').decode(
+            new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength),
+          );
+
+          const pagesRegex = /\/Type\s*\/Pages\b/g;
+          let m: RegExpExecArray | null;
+          while ((m = pagesRegex.exec(text)) !== null) {
+            const snippet = text.slice(Math.max(0, m.index - 200), Math.min(text.length, m.index + 300));
+            const cm = snippet.match(/\/Count\s+(\d+)\b/);
+            if (cm) {
+              const count = parseInt(cm[1], 10);
+              if (Number.isFinite(count) && count > maxPages) maxPages = count;
+            }
+          }
+
+          const leafMatches = text.match(/\/Type\s*\/Page(?![a-zA-Z0-9_])/g);
+          if (leafMatches) leafPages += leafMatches.length;
+        } catch {
+          // Skip unreadable or non-deflate object stream
+        }
+      }
+    }
+
+    cursor = endIdx + 9;
   }
 
-  // PDF: %PDF (0x25, 0x50, 0x44, 0x46)
-  if (
-    buffer[0] === 0x25 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x44 &&
-    buffer[3] === 0x46
-  ) {
-    return 'pdf';
+  return Math.max(maxPages, leafPages);
+}
+
+/**
+ * Validates PDF page limits and encryption before submitting to Sarvam Doc AI.
+ * Returns the validated page count (always >= 1).
+ */
+export function inspectPdfBeforeUpload(buffer: Uint8Array): number {
+  const info = inspectPdfStructure(buffer);
+  if (info.encrypted) {
+    throw new AppError(
+      'FILE_UNSUPPORTED',
+      'Password-protected or encrypted PDFs are not supported. Please unlock the PDF before uploading.',
+    );
   }
 
-  // PNG: 0x89, 0x50, 0x4E, 0x47
-  if (
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47
-  ) {
-    return 'png';
+  let pageCount = info.pageCount;
+  if ((pageCount === null || pageCount === 0) && info.hasObjectStreams) {
+    const compressedCount = countPagesInCompressedObjectStreams(buffer);
+    if (compressedCount > 0) pageCount = compressedCount;
   }
 
-  // JPEG: 0xFF, 0xD8, 0xFF
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'jpeg';
+  if (pageCount !== null && pageCount > MAX_PDF_PAGES_PER_DOC) {
+    throw new AppError(
+      'FILE_UNSUPPORTED',
+      `Document has ${pageCount} pages, exceeding the maximum ${MAX_PDF_PAGES_PER_DOC}-page limit per PDF.`,
+    );
   }
 
-  throw new AppError(
-    'FILE_UNSUPPORTED',
-    'Unsupported file type. Only PDF, PNG, and JPG files are accepted.',
-  );
+  return pageCount && pageCount > 0 ? pageCount : 1;
 }
 
 export interface VisionJobState {
@@ -82,6 +160,65 @@ function findLastBytes(haystack: Uint8Array, needle: Uint8Array): number {
     return i;
   }
   return -1;
+}
+
+/**
+ * Reads an HTTP response body while enforcing a hard byte ceiling.
+ */
+async function readResponseBytesBounded(
+  res: Response,
+  maxBytes: number = MAX_VISION_DOWNLOAD_BYTES,
+): Promise<Uint8Array> {
+  const declaredLen = res.headers.get('content-length');
+  if (declaredLen) {
+    const parsed = parseInt(declaredLen, 10);
+    if (Number.isFinite(parsed) && parsed > maxBytes) {
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        `Document parser response exceeded ${Math.round(maxBytes / (1024 * 1024))} MB safety limit.`,
+      );
+    }
+  }
+
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new AppError('UPSTREAM_ERROR', 'Document parser response exceeded maximum size.');
+    }
+    return buf;
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new AppError(
+          'UPSTREAM_ERROR',
+          `Document parser download exceeded ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.byteLength;
+  }
+  return combined;
 }
 
 /**
@@ -144,7 +281,8 @@ export function extractMarkdownFromVisionPayload(
 }
 
 /**
- * Extracts files from Sarvam Doc AI ZIP output in memory.
+ * Extracts markdown files from Sarvam Doc AI's upstream ZIP output in memory.
+ * Enforces strict entry-count, size, compression-ratio, and .md-only allowlist bounds.
  */
 function parseZipInMem(bytes: Uint8Array): Record<string, string> {
   const files: Record<string, string> = {};
@@ -157,11 +295,22 @@ function parseZipInMem(bytes: Uint8Array): Record<string, string> {
   const cdOffset = view.getUint32(eocdOffset + 16, true);
   const totalEntries = view.getUint16(eocdOffset + 10, true);
 
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new AppError(
+      'UPSTREAM_ERROR',
+      `Upstream archive exceeded maximum entry limit (${totalEntries} > ${MAX_ZIP_ENTRIES}).`,
+    );
+  }
+  if (cdOffset >= bytes.length) return files;
+
+  let totalInflatedBytes = 0;
   let cur = cdOffset;
+
   for (let i = 0; i < totalEntries && cur <= bytes.length - 46; i++) {
     if (view.getUint32(cur, true) !== 0x02014b50) break;
     const method = view.getUint16(cur + 10, true);
     const compSize = view.getUint32(cur + 20, true);
+    const uncompSizeHeader = view.getUint32(cur + 24, true);
     const nameLen = view.getUint16(cur + 28, true);
     const extraLen = view.getUint16(cur + 30, true);
     const commentLen = view.getUint16(cur + 32, true);
@@ -169,40 +318,82 @@ function parseZipInMem(bytes: Uint8Array): Record<string, string> {
 
     if (cur + 46 + nameLen > bytes.length) break;
     const name = utf8.decode(bytes.subarray(cur + 46, cur + 46 + nameLen));
+    cur += 46 + nameLen + extraLen + commentLen;
 
-    if (localHeaderOffset + 30 <= bytes.length) {
-      const localNameLen = view.getUint16(localHeaderOffset + 26, true);
-      const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
-      const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen;
-
-      if (dataOffset + compSize <= bytes.length) {
-        const compData = bytes.subarray(dataOffset, dataOffset + compSize);
-        if (method === 0) {
-          files[name] = utf8.decode(compData);
-        } else if (method === 8) {
-          try {
-            const inflated = zlib.inflateRawSync(compData);
-            files[name] = utf8.decode(
-              new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength),
-            );
-          } catch {
-            // Skip unreadable compressed ZIP entry
-          }
-        }
-      }
+    // Only unpack safe markdown entries from Sarvam output
+    if (name.includes('..') || name.includes('\0') || !name.toLowerCase().endsWith('.md')) {
+      continue;
     }
 
-    cur += 46 + nameLen + extraLen + commentLen;
+    if (uncompSizeHeader > MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES) {
+      throw new AppError('UPSTREAM_ERROR', 'Upstream archive entry exceeded uncompressed size limit.');
+    }
+
+    if (localHeaderOffset + 30 > bytes.length) continue;
+    const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen;
+
+    if (dataOffset + compSize > bytes.length) continue;
+    const compData = bytes.subarray(dataOffset, dataOffset + compSize);
+
+    if (method === 0) {
+      if (compData.byteLength > MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES) {
+        throw new AppError('UPSTREAM_ERROR', 'Upstream archive entry exceeded uncompressed size limit.');
+      }
+      totalInflatedBytes += compData.byteLength;
+      if (totalInflatedBytes > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new AppError('UPSTREAM_ERROR', 'Upstream archive exceeded cumulative uncompressed limit.');
+      }
+      files[name] = utf8.decode(compData);
+    } else if (method === 8) {
+      if (compData.byteLength > 0 && uncompSizeHeader / compData.byteLength > MAX_ZIP_COMPRESSION_RATIO) {
+        throw new AppError('UPSTREAM_ERROR', 'Upstream archive entry exceeded compression ratio limit.');
+      }
+
+      let inflated: Buffer;
+      try {
+        inflated = zlib.inflateRawSync(compData, {
+          maxOutputLength: MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/buffer|length|limit/i.test(msg)) {
+          throw new AppError('UPSTREAM_ERROR', 'Upstream archive entry exceeded safe decompression limit.');
+        }
+        continue;
+      }
+
+      if (
+        (compData.byteLength === 0 && inflated.byteLength > 0) ||
+        (compData.byteLength > 0 && inflated.byteLength / compData.byteLength > MAX_ZIP_COMPRESSION_RATIO)
+      ) {
+        throw new AppError('UPSTREAM_ERROR', 'Upstream archive exceeded compression ratio safety limit.');
+      }
+
+      totalInflatedBytes += inflated.byteLength;
+      if (totalInflatedBytes > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new AppError('UPSTREAM_ERROR', 'Upstream archive exceeded cumulative uncompressed limit.');
+      }
+
+      files[name] = utf8.decode(
+        new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength),
+      );
+    }
   }
+
   return files;
 }
 
 export async function startVisionJob(
   fileBuffer: Uint8Array,
   fileName: string,
+  knownPages?: number,
 ): Promise<{ jobId: string }> {
-  // 1. Magic byte check
+  // 1. Magic byte check (rejects archives & renamed binaries)
   const fileType = validateFileMagic(fileBuffer);
+  const preflightPages =
+    knownPages ?? (fileType === 'pdf' ? inspectPdfBeforeUpload(fileBuffer) : 1);
 
   const jobId = `job_vis_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -211,6 +402,7 @@ export async function startVisionJob(
     jobId,
     state: 'processing',
     progress: 10,
+    pages: preflightPages,
     createdAt: Date.now(),
   };
   jobs.set(jobId, jobState);
@@ -229,7 +421,9 @@ export async function startVisionJob(
           ? 'application/pdf'
           : fileType === 'png'
             ? 'image/png'
-            : 'image/jpeg';
+            : fileType === 'webp'
+              ? 'image/webp'
+              : 'image/jpeg';
 
       const formData = new FormData();
       formData.append(
@@ -293,21 +487,24 @@ export async function startVisionJob(
         throw new Error('Sarvam did not return a document download URL.');
       }
 
-      // 4. Download and unpack parsed markdown
+      // 4. Download and unpack parsed markdown with strict byte limits
       const fileRes = await fetch(dlRes.url);
       if (!fileRes.ok) {
         throw new Error(`Failed to download parsed document: HTTP ${fileRes.status}`);
       }
 
-      const fileBytes = new Uint8Array(await fileRes.arrayBuffer());
+      const fileBytes = await readResponseBytesBounded(fileRes, MAX_VISION_DOWNLOAD_BYTES);
       const markdown = extractMarkdownFromVisionPayload(
         fileBytes,
         fileRes.headers.get('content-type') || '',
       );
 
-      const pageCount = statusData.usage?.pages_total || 1;
-      if (pageCount > 10) {
-        throw new AppError('FILE_UNSUPPORTED', 'Document exceeds maximum 10 pages limit.');
+      const pageCount = statusData.usage?.pages_total || preflightPages || 1;
+      if (pageCount > MAX_PDF_PAGES_PER_DOC) {
+        throw new AppError(
+          'FILE_UNSUPPORTED',
+          `Document exceeds maximum ${MAX_PDF_PAGES_PER_DOC} pages limit.`,
+        );
       }
 
       // Extract contacts from parsed markdown

@@ -1,11 +1,19 @@
 /**
  * Document Vision upload route.
- * Validates file and starts asynchronous reading job, returning jobId.
+ * Validates file type, magic bytes, and PDF page limits before starting OCR job.
  */
 import { formDataHandler } from '@/server/middleware';
-import { startVisionJob } from '@/server/sarvam/vision';
+import {
+  inspectPdfBeforeUpload,
+  startVisionJob,
+  validateFileMagic,
+} from '@/server/sarvam/vision';
 import { checkDailyLimit } from '@/server/rate-limit';
 import { AppError } from '@/server/errors';
+import {
+  MAX_DOCUMENT_SIZE_BYTES,
+  validateDocumentFile,
+} from '@/lib/document-validation';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -19,27 +27,42 @@ export const POST = formDataHandler(async (formData, ctx) => {
     );
   }
 
-  // File size limit: 20MB
-  if (file.size > 20 * 1024 * 1024) {
+  const basicValidation = validateDocumentFile({
+    name: file.name,
+    size: file.size,
+    type: file.type,
+  });
+  if (!basicValidation.valid) {
     throw new AppError(
       'FILE_UNSUPPORTED',
-      'File size exceeds 20MB limit.',
+      basicValidation.error || 'Unsupported file.',
     );
   }
 
-  // Check daily page cap
-  const allowed = await checkDailyLimit(ctx.ip, 'vision', 1);
-  if (!allowed) {
+  if (file.size > MAX_DOCUMENT_SIZE_BYTES) {
     throw new AppError(
-      'RATE_LIMITED',
-      'Daily document vision processing limit reached for this IP.',
+      'FILE_UNSUPPORTED',
+      `File size exceeds ${Math.round(MAX_DOCUMENT_SIZE_BYTES / (1024 * 1024))}MB limit.`,
     );
   }
 
   const arrayBuffer = await file.arrayBuffer();
   const uint8 = new Uint8Array(arrayBuffer);
 
-  const { jobId } = await startVisionJob(uint8, file.name);
+  // Pre-Sarvam magic byte check (blocks renamed ZIPs/archives, supports PDF/PNG/JPG/WebP)
+  const fileType = validateFileMagic(uint8);
+  const pageCount = fileType === 'pdf' ? inspectPdfBeforeUpload(uint8) : 1;
+
+  // Check daily page cap scoped by authenticated userId weighted by pageCount
+  const allowed = await checkDailyLimit(ctx.userId, 'vision', pageCount);
+  if (!allowed) {
+    throw new AppError(
+      'RATE_LIMITED',
+      'Daily document vision processing limit reached.',
+    );
+  }
+
+  const { jobId } = await startVisionJob(uint8, file.name, pageCount);
 
   return Response.json({ jobId });
 });
