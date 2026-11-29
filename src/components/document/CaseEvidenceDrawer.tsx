@@ -5,6 +5,11 @@ import { useMunshiStore } from '@/store/useMunshiStore';
 import { DocumentUpload } from '@/components/capture/DocumentUpload';
 import { getLanguageByCode } from '@/config/languages';
 import {
+  isAbortError,
+  resolveLetterLang,
+  runDraftStreamWithActivity,
+} from '@/lib/draft-stream-activity';
+import {
   X,
   Layers,
   FileText,
@@ -16,9 +21,13 @@ import {
   ChevronUp,
   ShieldCheck,
   ShieldAlert,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { Button } from '@/components/ui/Button';
 import type { CaseDoc, Contact, Fact } from '@/contracts';
+import { MAX_ATTACHMENTS_PER_CASE } from '@/lib/document-validation';
 
 interface CaseEvidenceDrawerProps {
   isOpen: boolean;
@@ -31,7 +40,14 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
 }) => {
   const {
     caseState,
+    draft,
+    prefs,
+    userProfile,
     setCaseState,
+    removeCaseDoc,
+    setDraft,
+    setEditorActivity,
+    setError,
     contacts,
     focusedEvidenceId,
     setFocusedEvidenceId,
@@ -39,6 +55,8 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
   } = useMunshiStore();
 
   const [showUpload, setShowUpload] = useState(false);
+  const [hasEvidenceChanged, setHasEvidenceChanged] = useState(false);
+  const [isRefreshingDraft, setIsRefreshingDraft] = useState(false);
   const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
   const highlightedRef = useRef<HTMLDivElement>(null);
 
@@ -81,27 +99,13 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
     setExpandedDocs((prev) => ({ ...prev, [docId]: !prev[docId] }));
   };
 
-  const handleDocumentProcessed = (
-    doc: CaseDoc,
-    newFields?: Fact[],
-    newContacts?: Contact[]
+  const handleBatchProcessed = (
+    newDocs: CaseDoc[],
+    newContacts?: Contact[],
   ) => {
     setCaseState((prev) => {
       if (!prev) return prev;
-      const mergedDocs = [...prev.docs, doc];
-      const mergedFacts = [...prev.facts];
-
-      if (newFields && newFields.length > 0) {
-        for (const f of newFields) {
-          const idx = mergedFacts.findIndex((existing) => existing.key === f.key);
-          if (idx >= 0) {
-            mergedFacts[idx] = f;
-          } else {
-            mergedFacts.push(f);
-          }
-        }
-      }
-
+      const mergedDocs = [...prev.docs, ...newDocs];
       const mergedContacts = [...prev.contacts];
       if (newContacts && newContacts.length > 0) {
         for (const c of newContacts) {
@@ -110,33 +114,90 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
           }
         }
       }
-
       return {
         ...prev,
         docs: mergedDocs,
-        facts: mergedFacts,
         contacts: mergedContacts,
       };
     });
 
-    if (newContacts && newContacts.length > 0) {
-      const storeContacts = useMunshiStore.getState().contacts;
-      const merged = [...storeContacts];
-      for (const c of newContacts) {
-        if (!merged.some((existing) => existing.email === c.email)) {
-          merged.push(c);
-        }
-      }
-      useMunshiStore.setState({ contacts: merged });
+    const newlyExpanded: Record<string, boolean> = {};
+    for (const d of newDocs) {
+      newlyExpanded[d.id] = true;
     }
-
-    setExpandedDocs((prev) => ({ ...prev, [doc.id]: true }));
+    setExpandedDocs((prev) => ({ ...prev, ...newlyExpanded }));
     setShowUpload(false);
-    notifySuccess(`Attached ${doc.name}`);
+    setHasEvidenceChanged(true);
+    notifySuccess(
+      newDocs.length === 1
+        ? `Attached ${newDocs[0].name}`
+        : `Attached ${newDocs.length} documents`,
+    );
+  };
+
+  const handleDocumentProcessed = (
+    doc: CaseDoc,
+    _newFields?: Fact[],
+    newContacts?: Contact[],
+  ) => {
+    handleBatchProcessed([doc], newContacts);
+  };
+
+  const handleRemoveDoc = (doc: CaseDoc) => {
+    removeCaseDoc(doc.id);
+    setHasEvidenceChanged(true);
+    notifySuccess(`Removed ${doc.name}`);
+  };
+
+  const handleRefreshDraft = async () => {
+    const latestCase = useMunshiStore.getState().caseState;
+    if (!latestCase || isRefreshingDraft) return;
+
+    const controller = new AbortController();
+    const snapshot = draft;
+    try {
+      setIsRefreshingDraft(true);
+      const letterLang = draft?.lang || resolveLetterLang(prefs.letterLang, latestCase.inputLang);
+      const tone = draft?.tone || prefs.tone || { id: 'formal' };
+
+      const { draft: refreshed, aborted } = await runDraftStreamWithActivity({
+        payload: {
+          case: latestCase,
+          letterLang,
+          tone,
+          params: latestCase.params || {},
+          today: new Date().toISOString().split('T')[0],
+          mode: 'rewrite',
+          currentDraft: snapshot || undefined,
+          senderProfile: userProfile,
+        },
+        snapshotDraft: snapshot,
+        initialOrbState: 'solving',
+        initialText: 'Updating draft with attached evidence...',
+        controller,
+        setDraft,
+        setEditorActivity,
+      });
+
+      setEditorActivity(null);
+      if (!aborted && refreshed) {
+        setDraft(refreshed, true);
+        setHasEvidenceChanged(false);
+        notifySuccess(`Draft updated · v${refreshed.version}`);
+      }
+    } catch (err: unknown) {
+      setEditorActivity(null);
+      if (!isAbortError(err)) {
+        setError(err as import('@/contracts').ApiError, handleRefreshDraft);
+      }
+    } finally {
+      setIsRefreshingDraft(false);
+    }
   };
 
   const hasAnyContent =
     docs.length > 0 || segments.length > 0 || facts.length > 0 || contacts.length > 0;
+  const atAttachmentCap = docs.length >= MAX_ATTACHMENTS_PER_CASE;
 
   return (
     <aside
@@ -162,12 +223,18 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
           {caseState && (
             <button
               type="button"
+              disabled={atAttachmentCap && !showUpload}
               onClick={() => setShowUpload((prev) => !prev)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer"
-              title="Attach supplementary document or bill"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-xs font-medium text-munshi-foreground transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+              title={
+                atAttachmentCap
+                  ? `Maximum ${MAX_ATTACHMENTS_PER_CASE} documents attached`
+                  : 'Attach supplementary document or bill'
+              }
             >
-              <Plus className="h-3.5 w-3.5 text-munshi-accent" />
-              <span>Add Document</span>
+              <Plus className="h-3.5 w-3.5 text-munshi-accent shrink-0" />
+              <span className="sm:hidden">Add</span>
+              <span className="hidden sm:inline">Add Document</span>
             </button>
           )}
           <IconButton
@@ -184,13 +251,34 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
 
       {/* Drawer Content */}
       <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-munshi-bg/40 space-y-5">
-        {/* Optional inline supplementary document upload */}
+        {/* Optional inline supplementary document upload (staged first, user confirms Analyze & Attach) */}
         {showUpload && (
           <div className="rounded-xl border border-munshi-border bg-munshi-surface p-3 shadow-2xs">
             <DocumentUpload
               uploadMode="expected"
+              existingDocs={docs}
               onDocumentProcessed={handleDocumentProcessed}
+              onBatchComplete={handleBatchProcessed}
             />
+          </div>
+        )}
+
+        {/* Non-blocking prompt to refresh draft after evidence add/remove */}
+        {hasEvidenceChanged && draft && (
+          <div className="rounded-xl border border-munshi-accent/35 bg-munshi-accent-soft/50 p-3 flex items-center justify-between gap-3">
+            <p className="text-xs text-munshi-foreground leading-snug">
+              Attachments updated. Refresh the draft to sync enclosures and details.
+            </p>
+            <Button
+              type="button"
+              variant="subtle"
+              size="xs"
+              isLoading={isRefreshingDraft}
+              onClick={handleRefreshDraft}
+              icon={<RefreshCw className="h-3 w-3" />}
+            >
+              Refresh Draft
+            </Button>
           </div>
         )}
 
@@ -235,7 +323,7 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
                 <div className="flex items-center justify-between px-0.5">
                   <h4 className="text-[11px] font-bold uppercase tracking-wider text-munshi-muted flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-munshi-accent" />
-                    <span>Attached Documents ({docs.length})</span>
+                    <span>Attached Documents ({docs.length}/{MAX_ATTACHMENTS_PER_CASE})</span>
                   </h4>
                 </div>
 
@@ -254,16 +342,16 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
                             : 'border-munshi-border'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => toggleDocExpand(doc.id)}
-                          className="w-full flex items-center justify-between p-3.5 text-left cursor-pointer hover:bg-munshi-surface-subtle/40 transition-colors rounded-xl"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center justify-between gap-2 p-3.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleDocExpand(doc.id)}
+                            className="flex flex-1 items-center gap-2.5 min-w-0 text-left cursor-pointer hover:opacity-85 transition-opacity"
+                          >
                             <div className="w-8 h-8 rounded-lg bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center shrink-0">
                               <FileText className="w-4 h-4" />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <p className="text-xs font-semibold text-munshi-foreground truncate">
                                 {doc.name}
                               </p>
@@ -271,13 +359,23 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
                                 {doc.pages} {doc.pages === 1 ? 'page' : 'pages'} · OCR extracted
                               </p>
                             </div>
-                          </div>
-                          {isExpanded ? (
-                            <ChevronUp className="w-4 h-4 text-munshi-muted shrink-0" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-munshi-muted shrink-0" />
-                          )}
-                        </button>
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4 text-munshi-muted shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-munshi-muted shrink-0" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDoc(doc)}
+                            title={`Remove ${doc.name}`}
+                            aria-label={`Remove ${doc.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-munshi-muted hover:text-munshi-danger hover:bg-munshi-danger-soft/70 transition-colors cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
                         {isExpanded && doc.markdown && (
                           <div className="px-3.5 pb-3.5 pt-1 border-t border-munshi-border/60">
