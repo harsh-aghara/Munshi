@@ -193,7 +193,7 @@ const defaultProfile: UserProfile = {
 const defaultPrefs: Prefs = {
   uiLang: 'en-IN',
   dictationLang: 'auto',
-  letterLang: 'same',
+  letterLang: 'en-IN',
   tone: { id: 'formal' },
   lastDocType: 'grievance',
 };
