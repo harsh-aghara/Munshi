@@ -2,181 +2,95 @@
 
 import React, { useState, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
-import { MunshiApiClient } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import {
   Upload,
   Camera,
   FileText,
-  CheckCircle2,
   AlertCircle,
   X,
-  RefreshCw,
-  Loader2,
   ChevronDown,
   ChevronUp,
+  ArrowRight,
 } from 'lucide-react';
 import type { CaseDoc, Contact, Fact } from '@/contracts';
-import { validateDocumentFile } from '@/lib/document-validation';
-import { downscaleImageIfNeeded } from '@/lib/image';
-
-interface UploadItem {
-  id: string;
-  file: File;
-  name: string;
-  size: number;
-  progress: number;
-  status: 'uploading' | 'processing' | 'completed' | 'failed';
-  error?: string;
-  jobId?: string;
-  controller?: AbortController;
-}
+import { useAttachmentStaging } from '@/hooks/useAttachmentStaging';
+import { AttachmentTray } from './AttachmentTray';
+import { Button } from '@/components/ui/Button';
+import {
+  MAX_ATTACHMENTS_PER_CASE,
+  MAX_PDF_PAGES_PER_DOC,
+} from '@/lib/document-validation';
 
 interface DocumentUploadProps {
   uploadMode: 'expected' | 'optional' | 'hidden';
+  existingDocs?: CaseDoc[];
   onDocumentProcessed: (doc: CaseDoc, fields?: Fact[], contacts?: Contact[]) => void;
+  onBatchComplete?: (docs: CaseDoc[], contacts: Contact[]) => void;
 }
 
 export const DocumentUpload: React.FC<DocumentUploadProps> = ({
   uploadMode,
+  existingDocs = [],
   onDocumentProcessed,
+  onBatchComplete,
 }) => {
-  const { prefs, setError } = useMunshiStore();
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const { prefs } = useMunshiStore();
   const [isDragging, setIsDragging] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(uploadMode === 'optional');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
-  // Hidden mode: don't render anything
+  const externalBaseline = {
+    count: existingDocs.length,
+    bytes: 0,
+    pages: existingDocs.reduce((sum, d) => sum + (d.pages || 1), 0),
+  };
+
+  const {
+    attachments,
+    summary,
+    notice,
+    isProcessingBatch,
+    addFiles,
+    removeAttachment,
+    clearAll,
+    dismissNotice,
+    processAllStaged,
+    retryAttachment,
+  } = useAttachmentStaging({ externalBaseline });
+
   if (uploadMode === 'hidden') {
     return null;
   }
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    await addFiles(fileList);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+  };
 
-    const filesArray = Array.from(fileList);
+  const handleConfirmProcess = async () => {
+    if (attachments.length === 0 || isProcessingBatch) return;
+    const result = await processAllStaged();
+    if (result.aborted) return;
 
-    for (const rawFile of filesArray) {
-      const validation = validateDocumentFile(rawFile);
-      if (!validation.valid) {
-        setError({
-          code: 'FILE_UNSUPPORTED',
-          message: validation.error || `${rawFile.name}: Unsupported file.`,
-          retryable: false,
-          requestId: '',
-        });
-        continue;
+    if (result.allSucceeded && result.docs.length > 0) {
+      if (onBatchComplete) {
+        onBatchComplete(result.docs, result.contacts);
+      } else {
+        for (const doc of result.docs) {
+          onDocumentProcessed(doc, undefined, result.contacts);
+        }
       }
-
-      if (uploads.some((u) => u.name === rawFile.name && u.status === 'completed')) {
-        continue;
-      }
-
-      const file = await downscaleImageIfNeeded(rawFile);
-      const uploadId = `upl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const controller = new AbortController();
-
-      const item: UploadItem = {
-        id: uploadId,
-        file,
-        name: file.name,
-        size: file.size,
-        progress: 10,
-        status: 'uploading',
-        controller,
-      };
-
-      setUploads((prev) => [...prev, item]);
-      processUpload(item);
+      clearAll();
     }
-  };
-
-  const processUpload = async (item: UploadItem) => {
-    try {
-      // 1. Upload to /api/vision to get jobId
-      const { jobId } = await MunshiApiClient.uploadDocument(
-        item.file,
-        item.controller?.signal
-      );
-
-      setUploads((prev) =>
-        prev.map((u) =>
-          u.id === item.id ? { ...u, jobId, status: 'processing', progress: 30 } : u
-        )
-      );
-
-      // 2. Poll status with backoff
-      const result = await MunshiApiClient.pollVisionStatus(
-        jobId,
-        (progress) => {
-          setUploads((prev) =>
-            prev.map((u) => (u.id === item.id ? { ...u, progress: Math.max(30, progress) } : u))
-          );
-        },
-        item.controller?.signal
-      );
-
-      // 3. Mark completed and notify callback
-      setUploads((prev) =>
-        prev.map((u) => (u.id === item.id ? { ...u, status: 'completed', progress: 100 } : u))
-      );
-
-      const caseDoc: CaseDoc = {
-        id: item.id,
-        name: item.name,
-        pages: result.pages || 1,
-        markdown: result.markdown || '',
-      };
-
-      onDocumentProcessed(caseDoc, result.fields, result.contacts);
-    } catch (err: any) {
-      if (err.name === 'AbortError') return;
-
-      setUploads((prev) =>
-        prev.map((u) =>
-          u.id === item.id
-            ? {
-                ...u,
-                status: 'failed',
-                error: err.message || 'Vision processing failed',
-              }
-            : u
-        )
-      );
-    }
-  };
-
-  const cancelUpload = (id: string) => {
-    const item = uploads.find((u) => u.id === id);
-    if (item && item.controller) {
-      item.controller.abort();
-    }
-    setUploads((prev) => prev.filter((u) => u.id !== id));
-  };
-
-  const retryUpload = (id: string) => {
-    const item = uploads.find((u) => u.id === id);
-    if (!item) return;
-
-    const controller = new AbortController();
-    const updated: UploadItem = {
-      ...item,
-      status: 'uploading',
-      progress: 10,
-      error: undefined,
-      controller,
-    };
-
-    setUploads((prev) => prev.map((u) => (u.id === id ? updated : u)));
-    processUpload(updated);
   };
 
   return (
     <div className="rounded-2xl border border-munshi-border bg-munshi-surface p-4 shadow-soft">
-      {/* Header if optional */}
       {uploadMode === 'optional' && (
         <button
           type="button"
@@ -194,8 +108,30 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
       {(!isCollapsed || uploadMode === 'expected') && (
         <div className={uploadMode === 'optional' ? 'mt-3' : ''}>
           {uploadMode === 'expected' && (
-            <div className="mb-2 text-xs font-semibold text-munshi-foreground">
-              {t('capture.upload_expected', prefs.uiLang)}
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-munshi-foreground">
+                {t('capture.upload_expected', prefs.uiLang)}
+              </span>
+              <span className="text-[11px] text-munshi-muted">
+                {summary.count}/{MAX_ATTACHMENTS_PER_CASE}
+              </span>
+            </div>
+          )}
+
+          {notice && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-munshi-danger/30 bg-munshi-danger-soft/80 px-3 py-2 text-xs text-munshi-danger">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{notice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissNotice}
+                className="p-0.5 rounded hover:bg-munshi-danger/10 cursor-pointer shrink-0"
+                aria-label="Dismiss"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
@@ -219,24 +155,28 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
           >
             <Upload className="h-6 w-6 text-munshi-accent mb-1.5" />
             <p className="text-xs text-munshi-foreground font-medium">
-              {t('capture.upload_dropzone', prefs.uiLang)}
+              {summary.atCapacity
+                ? `Attachment limit reached (${MAX_ATTACHMENTS_PER_CASE}/${MAX_ATTACHMENTS_PER_CASE})`
+                : t('capture.upload_dropzone', prefs.uiLang)}
             </p>
             <p className="text-[11px] text-munshi-muted mt-0.5">
-              PDF, PNG, JPG, WebP (max 10 pages)
+              PDF, PNG, JPG, WebP (max {MAX_PDF_PAGES_PER_DOC} pages/PDF · max {MAX_ATTACHMENTS_PER_CASE} files)
             </p>
 
             <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
+                disabled={summary.atCapacity || isProcessingBatch}
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-lg bg-munshi-accent-soft px-3 py-1 text-xs font-medium text-munshi-accent-strong hover:bg-munshi-accent-soft/80 transition-colors cursor-pointer"
+                className="rounded-lg bg-munshi-accent-soft px-3 py-1 text-xs font-medium text-munshi-accent-strong hover:bg-munshi-accent-soft/80 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Browse files
               </button>
               <button
                 type="button"
+                disabled={summary.atCapacity || isProcessingBatch}
                 onClick={() => cameraInputRef.current?.click()}
-                className="flex items-center gap-1 rounded-lg border border-munshi-border px-3 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+                className="flex items-center gap-1 rounded-lg border border-munshi-border px-3 py-1 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Camera className="h-3 w-3" />
                 Camera
@@ -247,7 +187,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="application/pdf,image/png,image/jpeg,image/webp"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
               onChange={(e) => handleFiles(e.target.files)}
               className="hidden"
             />
@@ -261,75 +201,34 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
             />
           </div>
 
-          {/* List of uploaded / processing files */}
-          {uploads.length > 0 && (
-            <div className="mt-3 space-y-2">
-              {uploads.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-munshi-border bg-munshi-surface-subtle px-3 py-2 text-xs"
+          {attachments.length > 0 && (
+            <div className="mt-3 space-y-3">
+              <AttachmentTray
+                attachments={attachments}
+                summary={summary}
+                isProcessing={isProcessingBatch}
+                columns={1}
+                onRemove={removeAttachment}
+                onRetry={retryAttachment}
+                onClearAll={clearAll}
+              />
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="accent"
+                  size="sm"
+                  isLoading={isProcessingBatch}
+                  disabled={isProcessingBatch || attachments.length === 0}
+                  onClick={handleConfirmProcess}
+                  icon={<ArrowRight className="h-3.5 w-3.5" />}
+                  iconPosition="right"
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <FileText className="h-4 w-4 shrink-0 text-munshi-muted" />
-                    <div className="truncate">
-                      <div className="font-medium text-munshi-foreground truncate">{item.name}</div>
-                      <div className="text-[10px] text-munshi-muted">
-                        {(item.size / 1024).toFixed(0)} KB
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {item.status === 'uploading' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-accent-strong">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Uploading
-                      </span>
-                    )}
-
-                    {item.status === 'processing' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-accent-strong font-medium">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Vision {item.progress}%
-                      </span>
-                    )}
-
-                    {item.status === 'completed' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-success font-medium">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Ready
-                      </span>
-                    )}
-
-                    {item.status === 'failed' && (
-                      <span className="flex items-center gap-1 text-[11px] text-munshi-danger">
-                        <AlertCircle className="h-3.5 w-3.5" />
-                        Failed
-                      </span>
-                    )}
-
-                    {item.status === 'failed' && (
-                      <button
-                        type="button"
-                        onClick={() => retryUpload(item.id)}
-                        className="rounded p-1 text-munshi-muted hover:text-munshi-foreground cursor-pointer"
-                        title="Retry"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => cancelUpload(item.id)}
-                      className="rounded p-1 text-munshi-muted hover:text-munshi-foreground cursor-pointer"
-                      title="Cancel/Remove"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                  {isProcessingBatch
+                    ? 'Reading attachments...'
+                    : `Analyze & Attach (${attachments.length})`}
+                </Button>
+              </div>
             </div>
           )}
         </div>
