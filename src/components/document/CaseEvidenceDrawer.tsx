@@ -28,6 +28,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Button } from '@/components/ui/Button';
 import type { CaseDoc, Contact, Fact } from '@/contracts';
 import { MAX_ATTACHMENTS_PER_CASE } from '@/lib/document-validation';
+import { getActiveSenderContext } from '@/lib/profiles';
 
 interface CaseEvidenceDrawerProps {
   isOpen: boolean;
@@ -43,6 +44,8 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
     draft,
     prefs,
     userProfile,
+    otherProfiles,
+    activeProfileId,
     setCaseState,
     removeCaseDoc,
     setDraft,
@@ -169,7 +172,8 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
           today: new Date().toISOString().split('T')[0],
           mode: 'rewrite',
           currentDraft: snapshot || undefined,
-          senderProfile: userProfile,
+          senderProfile: getActiveSenderContext(userProfile, otherProfiles, activeProfileId)
+            .senderProfile,
         },
         snapshotDraft: snapshot,
         initialOrbState: 'solving',
@@ -202,21 +206,16 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
   return (
     <aside
       role="complementary"
-      aria-label="Case Facts and Supporting Evidence Drawer"
+      aria-label="Evidence Drawer"
       className="h-full w-full bg-munshi-surface flex flex-col select-text min-h-0"
     >
       {/* Drawer Header */}
       <div className="flex items-center justify-between border-b border-munshi-border px-5 py-3.5 select-none bg-munshi-surface-subtle/50 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <Layers className="h-4 w-4 text-munshi-accent shrink-0" />
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-munshi-foreground truncate">
-              Case Facts &amp; Supporting Evidence
-            </h3>
-            <p className="text-[11px] text-munshi-muted truncate">
-              Grounding references for this document
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold text-munshi-foreground truncate">
+            Evidence
+          </h3>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">

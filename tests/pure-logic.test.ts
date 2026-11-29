@@ -1249,3 +1249,92 @@ test('Prompts include senderProfile fallback and attachment manifest for enclosu
   assert.match(draftPrompt, /upi_receipt\.jpg \(1 page\)/);
   assert.match(draftPrompt, /ATTACHMENT CONTEXT:/);
 });
+
+test('Prompts enforce structured recipient name/designation, full closing signature, and per-type standards', () => {
+  const understandSys = buildUnderstandSystemPrompt({ docTypeId: 'auto' });
+  assert.match(understandSys, /"name"\?: string, "designation"\?: string/);
+
+  const { systemPrompt: letterSys, userPrompt: letterUser } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c_std_letter',
+      docType: 'grievance',
+      docTypeSource: 'user',
+      params: {},
+      inputLang: 'en-IN',
+      segments: [],
+      customBrief: 'Complaint to Rajesh Kumar, Grievance Officer',
+      evidence: [],
+      docs: [],
+      facts: [],
+      missing: [],
+      contacts: [],
+      recipientHint: {
+        raw: 'Rajesh Kumar, Grievance Officer, Metro Water Board',
+        name: 'Rajesh Kumar',
+        designation: 'Grievance Officer',
+        org: 'Metro Water Board',
+      },
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'formal' },
+    params: {},
+    today: '2026-11-29',
+  });
+
+  assert.match(letterSys, /Never leave just "Yours faithfully," without the sender's name/);
+  assert.match(letterSys, /Recipient Person's Name and\/or Official Designation/);
+  assert.match(letterUser, /Recipient Person Name: "Rajesh Kumar"/);
+  assert.match(letterUser, /Recipient Designation \/ Title: "Grievance Officer"/);
+
+  const { systemPrompt: emailSys } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c_std_email',
+      docType: 'job_application',
+      docTypeSource: 'user',
+      params: {},
+      inputLang: 'en-IN',
+      segments: [],
+      customBrief: 'Applying to Priya Nair for Backend Engineer',
+      evidence: [],
+      docs: [],
+      facts: [],
+      missing: [],
+      contacts: [],
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'professional' },
+    params: {},
+    today: '2026-11-29',
+  });
+
+  assert.match(emailSys, /Never leave just the sign-off without the sender's name/);
+  assert.match(emailSys, /Address the recipient directly by name\/title when known/);
+  assert.match(emailSys, /Structure: \(1\) Opening naming the exact position/);
+});
+
+test('buildPdfFromJpegPages produces a valid multi-page PDF 1.4 binary with exact xref offsets', async () => {
+  const { buildPdfFromJpegPages } = await import('../src/lib/pdf.ts');
+  const fakeJpeg1 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
+  const fakeJpeg2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x11, 0xff, 0xd9]);
+
+  const pdfBytes = buildPdfFromJpegPages([
+    { jpegBytes: fakeJpeg1, width: 1191, height: 1684 },
+    { jpegBytes: fakeJpeg2, width: 1191, height: 1684 },
+  ]);
+
+  const ascii = new TextDecoder('latin1').decode(pdfBytes);
+  assert.ok(ascii.startsWith('%PDF-1.4\n'), 'Must start with PDF 1.4 header');
+  assert.ok(ascii.includes('/Type /Catalog /Pages 2 0 R'), 'Must include Catalog');
+  assert.ok(ascii.includes('/Type /Pages /Kids [3 0 R 6 0 R] /Count 2'), 'Must include 2 pages');
+  assert.ok(ascii.includes('/Filter /DCTDecode'), 'Must embed JPEG XObjects');
+  assert.ok(ascii.includes('xref\n0 9\n'), 'Must include 9-entry xref table');
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'), 'Must end with %%EOF');
+
+  // Verify startxref offset points to "xref"
+  const startxrefMatch = ascii.match(/startxref\n(\d+)\n%%EOF/);
+  assert.ok(startxrefMatch, 'Must contain startxref offset');
+  const xrefOffset = Number(startxrefMatch![1]);
+  assert.equal(ascii.slice(xrefOffset, xrefOffset + 4), 'xref');
+});

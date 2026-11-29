@@ -1,20 +1,24 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MunshiApiClient } from '@/lib/api-client';
 import { getLanguageByCode } from '@/config/languages';
 import {
-  downloadDraftAsText,
   getLocalizedBlockLabel,
   stripSubjectPrefix,
 } from '@/lib/document-blocks';
-import { copyDraftToClipboard } from '@/lib/draft-actions';
+import {
+  copyDraftToClipboard,
+  printElementContent,
+  toggleDraftReadAloud,
+} from '@/lib/draft-actions';
+import { downloadDraftAsPdf } from '@/lib/pdf';
+import { globalAudioPlayer } from '@/lib/audio';
+import { useMunshiStore } from '@/store/useMunshiStore';
+import { EditorActionToolbar } from './EditorActionToolbar';
 import {
   X,
   Languages,
-  Download,
-  Copy,
-  Check,
   Loader2,
   AlertCircle,
   FileText,
@@ -39,6 +43,12 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
   const [isTranslating, setIsTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isPlayingVerifyTTS, setIsPlayingVerifyTTS] = useState(false);
+  const isPlayingVerifyTTSRef = useRef(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  const setStoreIsPlayingTTS = useMunshiStore((s) => s.setIsPlayingTTS);
+  const setShowSendModal = useMunshiStore((s) => s.setShowSendModal);
 
   const inputLangDef = getLanguageByCode(inputLangCode);
 
@@ -56,7 +66,14 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
   }, [isOpen, inputLangCode, draft.version]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      if (isPlayingVerifyTTSRef.current) {
+        globalAudioPlayer.stop();
+        isPlayingVerifyTTSRef.current = false;
+        setIsPlayingVerifyTTS(false);
+      }
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -65,6 +82,15 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (isPlayingVerifyTTSRef.current) {
+        globalAudioPlayer.stop();
+        isPlayingVerifyTTSRef.current = false;
+      }
+    };
+  }, []);
 
   const triggerTranslation = async () => {
     try {
@@ -79,6 +105,22 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
     }
   };
 
+  const handleToggleReadAloud = () => {
+    if (!translatedDraft) return;
+    if (useMunshiStore.getState().isPlayingTTS) {
+      setStoreIsPlayingTTS(false, null);
+    }
+    toggleDraftReadAloud({
+      draft: translatedDraft,
+      isPlayingTTS: isPlayingVerifyTTS,
+      isStillPlaying: () => isPlayingVerifyTTSRef.current,
+      setIsPlayingTTS: (playing) => {
+        isPlayingVerifyTTSRef.current = playing;
+        setIsPlayingVerifyTTS(playing);
+      },
+    });
+  };
+
   const handleCopy = async () => {
     if (!translatedDraft) return;
     const ok = await copyDraftToClipboard(translatedDraft);
@@ -90,10 +132,19 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
 
   const handleDownload = () => {
     if (!translatedDraft) return;
-    downloadDraftAsText(translatedDraft, {
+    downloadDraftAsPdf(translatedDraft, {
       fallbackPrefix: 'Munshi_Verified_Document',
       suffix: `_${inputLangCode}`,
     });
+  };
+
+  const handlePrint = () => {
+    printElementContent(sheetRef.current, inputLangDef?.fontFamily);
+  };
+
+  const handleSend = () => {
+    if (!translatedDraft) return;
+    setShowSendModal(true, translatedDraft);
   };
 
   if (!isOpen) return null;
@@ -168,50 +219,20 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
         ) : translatedDraft ? (
           /* Ready translation sheet */
           <div className="space-y-4">
-            {/* Action Bar inside Drawer: subtle Download Copy + Copy (ZERO orphaned disabled buttons) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs select-none no-print">
+            <div className="flex items-center px-1 text-xs select-none no-print">
               <span className="text-[11px] font-medium text-munshi-muted flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-munshi-muted" />
                 <span>Stationery Copy ({inputLangDef?.nativeLabel})</span>
               </span>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
-                  title="Copy translated text"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-munshi-success" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-munshi-muted" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-munshi-border bg-munshi-surface hover:bg-munshi-surface-subtle text-munshi-foreground transition-colors cursor-pointer shadow-2xs"
-                  title="Download translated text file"
-                >
-                  <Download className="w-3.5 h-3.5 text-munshi-muted" />
-                  <span>Download Copy</span>
-                </button>
-              </div>
             </div>
 
-            {/* Read-Only Archival Sheet Preview */}
-            <div
-              style={fontFamilyStyle}
-              className={`rounded-[4px] border border-munshi-paper-border bg-munshi-surface p-6 sm:p-8 shadow-paper text-xs sm:text-sm text-munshi-foreground ${leadingClass}`}
-            >
+            <div className="w-full flex flex-col items-center justify-start">
+              {/* Read-Only Archival Sheet Preview */}
+              <div
+                ref={sheetRef}
+                style={fontFamilyStyle}
+                className={`w-full rounded-[4px] border border-munshi-paper-border bg-munshi-surface p-6 sm:p-8 shadow-paper text-xs sm:text-sm text-munshi-foreground ${leadingClass}`}
+              >
               {translatedDraft.blocks.map((block) => {
                 if (block.role === 'subject') {
                   return (
@@ -301,6 +322,17 @@ export const VerifyTranslationDrawer: React.FC<VerifyTranslationDrawerProps> = (
                   </p>
                 );
               })}
+              </div>
+
+              <EditorActionToolbar
+                isPlayingTTS={isPlayingVerifyTTS}
+                copied={copied}
+                onToggleReadAloud={handleToggleReadAloud}
+                onCopyText={handleCopy}
+                onDownload={handleDownload}
+                onPrint={handlePrint}
+                onSend={handleSend}
+              />
             </div>
           </div>
         ) : null}

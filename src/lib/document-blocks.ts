@@ -1,4 +1,4 @@
-import type { Draft } from '@/contracts';
+import type { BlockRole, Draft } from '@/contracts';
 
 const SUBJECT_PREFIX_REGEX =
   /^(subject|विषय|વિષય|பொருள்|విషయం|ವಿಷಯ|വിഷയം|ਵਿਸ਼ਾ|বিষয়|বিষয়)\s*[:\-—]\s*/i;
@@ -121,10 +121,55 @@ export function getUnfilledBlankSlots(draft: Draft | null | undefined): string[]
   return Array.from(found);
 }
 
+export const EMAIL_BODY_ROLES: ReadonlySet<BlockRole> = new Set([
+  'salutation',
+  'heading',
+  'body',
+  'stanza',
+  'closing',
+]);
+
+export interface EmailComposition {
+  subject: string;
+  body: string;
+}
+
+/**
+ * Extracts an email-optimized subject and body from a draft.
+ * Excludes letter-envelope metadata (sender, date, recipient, enclosures, disclaimer).
+ */
+export function extractEmailComposition(
+  draft: Draft,
+  fallbackSubject = 'Draft',
+): EmailComposition {
+  const subjectBlock = draft.blocks.find(
+    (b) => b.role === 'subject' && b.text.trim().length > 0,
+  );
+  const titleBlock = draft.blocks.find(
+    (b) => b.role === 'title' && b.text.trim().length > 0,
+  );
+  const rawSubject = subjectBlock?.text || titleBlock?.text || fallbackSubject;
+  const subject = stripSubjectPrefix(rawSubject) || fallbackSubject;
+
+  const emailBodyBlocks = draft.blocks.filter(
+    (b) => EMAIL_BODY_ROLES.has(b.role) && b.text.trim().length > 0,
+  );
+  const fallbackBlocks = draft.blocks.filter(
+    (b) => b.role !== 'subject' && b.role !== 'disclaimer' && b.text.trim().length > 0,
+  );
+  const chosenBlocks = emailBodyBlocks.length > 0 ? emailBodyBlocks : fallbackBlocks;
+
+  return {
+    subject,
+    body: chosenBlocks.map((b) => b.text.trim()).join('\n\n'),
+  };
+}
+
 export function buildSafeDownloadFilename(
   draft: Draft,
   fallbackPrefix = 'Munshi_Document',
   suffix = '',
+  extension = 'txt',
 ): string {
   const cleanSubject =
     draft.blocks.find((b) => b.role === 'subject')?.text || fallbackPrefix;
@@ -132,7 +177,8 @@ export function buildSafeDownloadFilename(
     stripSubjectPrefix(cleanSubject)
       .replace(/[^a-zA-Z0-9_\-\u0900-\u0D7F]/g, '_')
       .slice(0, 36) || fallbackPrefix;
-  return `${cleanTitle}${suffix}.txt`;
+  const safeExt = extension.replace(/^\.+/, '') || 'txt';
+  return `${cleanTitle}${suffix}.${safeExt}`;
 }
 
 export function downloadDraftAsText(

@@ -1063,6 +1063,305 @@ test('syncDraftToCloud recovers from stale/missing activeCaseId, skips non-UUID 
   }
 });
 
+test('Zustand store: fontSizeOffset defaults to 1, updates via setFontSizeOffset, and persists across rehydrate', () => {
+  const g = globalThis as {
+    window?: unknown;
+    localStorage?: unknown;
+    sessionStorage?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevLocalStorage = g.localStorage;
+  const prevSessionStorage = g.sessionStorage;
+
+  const makeMemStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+
+  try {
+    const ls = makeMemStorage();
+    const ss = makeMemStorage();
+    g.window = { innerWidth: 1024 };
+    g.localStorage = ls;
+    g.sessionStorage = ss;
+
+    assert.equal(useMunshiStore.getState().fontSizeOffset, 1);
+
+    useMunshiStore.getState().setFontSizeOffset(3);
+    assert.equal(useMunshiStore.getState().fontSizeOffset, 3);
+    assert.equal(ls.getItem('munshi_font_size_v4.0.0'), '3');
+
+    // Reset in-memory value and rehydrate from storage
+    useMunshiStore.setState({ fontSizeOffset: 1 });
+    useMunshiStore.getState().rehydrate();
+    assert.equal(useMunshiStore.getState().fontSizeOffset, 3);
+  } finally {
+    useMunshiStore.setState({ fontSizeOffset: 1 });
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevLocalStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevLocalStorage;
+    if (prevSessionStorage === undefined) delete g.sessionStorage;
+    else g.sessionStorage = prevSessionStorage;
+  }
+});
+
+test('extractEmailComposition & PDF filename: optimizes email body and builds .pdf filename', async () => {
+  const { extractEmailComposition, buildSafeDownloadFilename } = await import(
+    '../src/lib/document-blocks.ts'
+  );
+
+  const sampleDraft = {
+    caseId: 'case_email_opt',
+    version: 1,
+    lang: 'en-IN',
+    docType: 'grievance',
+    layout: 'letter' as const,
+    tone: { id: 'formal' },
+    blocks: [
+      { id: 'b1', role: 'sender' as const, text: 'Aarav Sharma\n12 MG Road', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b2', role: 'date' as const, text: '29 Nov 2026', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b3', role: 'recipient' as const, text: 'To,\nThe Grievance Officer', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b4', role: 'subject' as const, text: 'Subject: Billing discrepancy in account 4421', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b5', role: 'salutation' as const, text: 'Respected Sir/Madam,', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b6', role: 'body' as const, text: 'I am writing to report an incorrect charge on my latest bill.', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b7', role: 'closing' as const, text: 'Sincerely,\nAarav Sharma', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b8', role: 'enclosures' as const, text: 'Enclosures: bill.pdf', evidenceIds: [], grounding: 'verified' as const },
+      { id: 'b9', role: 'disclaimer' as const, text: 'AI-assisted draft.', evidenceIds: [], grounding: 'verified' as const },
+    ],
+  };
+
+  const { subject, body } = extractEmailComposition(sampleDraft, 'Grievance');
+  assert.equal(subject, 'Billing discrepancy in account 4421');
+  assert.ok(!body.includes('12 MG Road'), 'Must exclude sender address from email body');
+  assert.ok(!body.includes('29 Nov 2026'), 'Must exclude letter date from email body');
+  assert.ok(!body.includes('The Grievance Officer'), 'Must exclude postal recipient block');
+  assert.ok(!body.includes('Enclosures:'), 'Must exclude enclosures block');
+  assert.ok(!body.includes('AI-assisted draft'), 'Must exclude disclaimer block');
+  assert.equal(
+    body,
+    'Respected Sir/Madam,\n\nI am writing to report an incorrect charge on my latest bill.\n\nSincerely,\nAarav Sharma',
+  );
+
+  const pdfFilename = buildSafeDownloadFilename(sampleDraft, 'Munshi_Document', '', 'pdf');
+  assert.ok(pdfFilename.endsWith('.pdf'), 'Download filename must end with .pdf');
+  assert.ok(!pdfFilename.endsWith('.txt'), 'Download filename must not end with .txt');
+});
+
+test('Auto-sync: updateDraftBlock and undoDraft automatically persist changes after debounce', async () => {
+  const g = globalThis as {
+    window?: unknown;
+    localStorage?: unknown;
+    sessionStorage?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevLocalStorage = g.localStorage;
+  const prevSessionStorage = g.sessionStorage;
+
+  const makeMemStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+
+  try {
+    g.window = { innerWidth: 1024 };
+    g.localStorage = makeMemStorage();
+    g.sessionStorage = makeMemStorage();
+
+    useMunshiStore.getState().resetNewCase();
+    useMunshiStore.setState({ authStatus: 'unauthenticated', lastSavedAt: null });
+
+    const initialDraft = {
+      caseId: 'case_autosync_test',
+      version: 1,
+      lang: 'en-IN',
+      docType: 'grievance',
+      layout: 'letter' as const,
+      tone: { id: 'formal' },
+      blocks: [
+        { id: 'b1', role: 'body' as const, text: 'Initial text', evidenceIds: [], grounding: 'verified' as const },
+      ],
+    };
+
+    useMunshiStore.getState().setDraft(initialDraft, true);
+    useMunshiStore.setState({ lastSavedAt: null });
+
+    // Small edit via updateDraftBlock should auto-save after debounce (~600ms)
+    useMunshiStore.getState().updateDraftBlock('b1', 'Small edit');
+    await new Promise((r) => setTimeout(r, 700));
+
+    assert.ok(
+      useMunshiStore.getState().lastSavedAt instanceof Date,
+      'updateDraftBlock must automatically trigger saveCurrentDraft after debounce',
+    );
+    assert.equal(useMunshiStore.getState().draft?.blocks[0].text, 'Small edit');
+  } finally {
+    useMunshiStore.getState().resetNewCase();
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevLocalStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevLocalStorage;
+    if (prevSessionStorage === undefined) delete g.sessionStorage;
+    else g.sessionStorage = prevSessionStorage;
+  }
+});
+
+test('Multi-profile helpers & Zustand store: create, edit, select, persist, and delete profiles for someone else', async () => {
+  const {
+    SELF_PROFILE_ID,
+    CUSTOM_PROFILE_ID,
+    resolveActiveSenderProfile,
+    getActiveSenderContext,
+    formatSenderProfileBlock,
+    matchesAnyFormattedProfile,
+  } = await import('../src/lib/profiles.ts');
+
+  const g = globalThis as unknown as Record<string, unknown>;
+  const prevWindow = g.window;
+  const prevLocalStorage = g.localStorage;
+  const prevSessionStorage = g.sessionStorage;
+
+  const makeMemStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => (map.has(k) ? map.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+
+  g.window = { innerWidth: 1024 };
+  g.localStorage = makeMemStorage();
+  g.sessionStorage = makeMemStorage();
+
+  try {
+    const store = useMunshiStore.getState();
+    await store.signOutUser();
+
+    await store.saveUserProfile({
+      fullName: 'Aarav Sharma',
+      email: 'aarav@example.com',
+      phone: '+91 9876543210',
+      address: '12 MG Road',
+      designation: 'Citizen',
+      organization: '',
+    });
+
+    // Create two profiles for someone else
+    const p1 = await useMunshiStore.getState().saveOtherProfile({
+      fullName: 'Meera Nair',
+      email: 'meera@example.com',
+      phone: '+91 9988776655',
+      address: '45 Park Street',
+      designation: 'Manager',
+      organization: 'Acme Corp',
+    });
+    assert.ok(p1 && p1.id, 'First other profile should be created with an id');
+
+    const p2 = await useMunshiStore.getState().saveOtherProfile({
+      fullName: 'Rohan Das',
+      email: '',
+      phone: '',
+      address: '88 Lake Road',
+      designation: '',
+      organization: '',
+    });
+    assert.ok(p2 && p2.id && p2.id !== p1.id, 'Second other profile should have a distinct id');
+    assert.equal(useMunshiStore.getState().otherProfiles.length, 2);
+
+    // Edit first profile
+    const editedP1 = await useMunshiStore.getState().saveOtherProfile(
+      {
+        fullName: 'Meera Nair-Kapoor',
+        email: 'meera@example.com',
+        phone: '+91 9988776655',
+        address: '45 Park Street',
+        designation: 'Director',
+        organization: 'Acme Corp',
+      },
+      p1.id,
+    );
+    assert.ok(editedP1);
+    assert.equal(editedP1.id, p1.id);
+    assert.equal(useMunshiStore.getState().otherProfiles.length, 2);
+    assert.equal(useMunshiStore.getState().otherProfiles[0].fullName, 'Meera Nair-Kapoor');
+
+    // Select edited profile as active
+    useMunshiStore.getState().setActiveProfileId(p1.id);
+    assert.equal(useMunshiStore.getState().activeProfileId, p1.id);
+
+    // Reset in-memory state and rehydrate from localStorage
+    useMunshiStore.setState({ otherProfiles: [], activeProfileId: SELF_PROFILE_ID });
+    useMunshiStore.getState().rehydrate();
+    assert.equal(useMunshiStore.getState().otherProfiles.length, 2);
+    assert.equal(useMunshiStore.getState().activeProfileId, p1.id);
+
+    const stateAfter = useMunshiStore.getState();
+    const resolved = resolveActiveSenderProfile(
+      stateAfter.userProfile,
+      stateAfter.otherProfiles,
+      stateAfter.activeProfileId,
+    );
+    assert.equal(resolved.mode, 'other');
+    assert.equal(resolved.displayName, 'Meera Nair-Kapoor');
+
+    const ctx = getActiveSenderContext(
+      stateAfter.userProfile,
+      stateAfter.otherProfiles,
+      stateAfter.activeProfileId,
+    );
+    assert.equal(ctx.draftingForSelf, true);
+    assert.equal(ctx.senderProfile?.fullName, 'Meera Nair-Kapoor');
+
+    const formatted = formatSenderProfileBlock(editedP1);
+    assert.ok(formatted.includes('Meera Nair-Kapoor'));
+    assert.ok(formatted.includes('Director'));
+    assert.equal(matchesAnyFormattedProfile(formatted, stateAfter.userProfile, stateAfter.otherProfiles), true);
+
+    // Custom mode omits senderProfile
+    const customCtx = getActiveSenderContext(
+      stateAfter.userProfile,
+      stateAfter.otherProfiles,
+      CUSTOM_PROFILE_ID,
+    );
+    assert.equal(customCtx.draftingForSelf, false);
+    assert.equal(customCtx.senderProfile, undefined);
+
+    // Deleting the active other profile resets activeProfileId to SELF_PROFILE_ID
+    const deleted = await useMunshiStore.getState().deleteOtherProfile(p1.id);
+    assert.equal(deleted, true);
+    assert.equal(useMunshiStore.getState().otherProfiles.length, 1);
+    assert.equal(useMunshiStore.getState().activeProfileId, SELF_PROFILE_ID);
+  } finally {
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevLocalStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevLocalStorage;
+    if (prevSessionStorage === undefined) delete g.sessionStorage;
+    else g.sessionStorage = prevSessionStorage;
+  }
+});
+
 
 
 

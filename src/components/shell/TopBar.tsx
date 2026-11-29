@@ -135,7 +135,7 @@ export const TopBar: React.FC = () => {
               <span className="font-editorial text-base sm:text-lg font-semibold text-munshi-foreground truncate">
                 {getTitle()}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
+              <span className="px-2 py-0.5 rounded-full text-[length:calc(11px+var(--munshi-font-offset,1px))] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
                 v{draft.version}
               </span>
               {isLoading ? (
@@ -146,7 +146,7 @@ export const TopBar: React.FC = () => {
                   title={loadingMessage || 'Working...'}
                 >
                   <Loader2 className="h-3 w-3 animate-spin text-munshi-accent shrink-0" />
-                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[11px] font-medium">
+                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[length:calc(11px+var(--munshi-font-offset,1px))] font-medium">
                     {loadingMessage || 'Updating...'}
                   </span>
                 </div>
@@ -158,7 +158,7 @@ export const TopBar: React.FC = () => {
                   title={statusNotification.message}
                 >
                   <Check className="h-3 w-3 text-munshi-success shrink-0" />
-                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[11px] font-semibold">
+                  <span className="truncate max-w-[140px] sm:max-w-[180px] text-[length:calc(11px+var(--munshi-font-offset,1px))] font-semibold">
                     {statusNotification.message}
                   </span>
                 </div>

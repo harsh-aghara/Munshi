@@ -15,7 +15,9 @@ import type {
   Prefs,
   ApiError,
   Lang,
+  SavedSenderProfile,
 } from '@/contracts';
+import { SELF_PROFILE_ID, generateProfileId } from '@/lib/profiles';
 
 function toCaseSummary(detail: CaseDetail): CaseSummary {
   return {
@@ -36,7 +38,11 @@ const STORE_VERSION = 'v4.0.0';
 const SESSION_STORAGE_KEY = `munshi_session_${STORE_VERSION}`;
 const LOCAL_STORAGE_PREFS_KEY = `munshi_prefs_${STORE_VERSION}`;
 const LOCAL_STORAGE_PROFILE_KEY = `munshi_profile_${STORE_VERSION}`;
+const LOCAL_STORAGE_OTHER_PROFILES_KEY = `munshi_other_profiles_${STORE_VERSION}`;
+const LOCAL_STORAGE_ACTIVE_PROFILE_KEY = `munshi_active_profile_${STORE_VERSION}`;
+const LOCAL_STORAGE_AVATAR_KEY = `munshi_avatar_${STORE_VERSION}`;
 const LOCAL_STORAGE_THEME_KEY = `munshi_theme_${STORE_VERSION}`;
+const LOCAL_STORAGE_FONT_SIZE_KEY = `munshi_font_size_${STORE_VERSION}`;
 const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
 const LOCAL_STORAGE_VIEW_MODE_KEY = `munshi_view_mode_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
@@ -67,7 +73,14 @@ export interface UserProfile {
   organization?: string;
 }
 
+export type ProfileModalTarget =
+  | { mode: 'self'; applyToDraft?: boolean }
+  | { mode: 'create-other'; applyToDraft?: boolean }
+  | { mode: 'edit-other'; profileId: string; applyToDraft?: boolean }
+  | null;
+
 type ThemeMode = 'light' | 'dark' | 'system';
+export type FontScaleOffset = 0 | 1 | 2 | 3 | 4;
 
 interface PersistedSession {
   caseState: CaseState | null;
@@ -103,7 +116,11 @@ export interface MunshiStoreState {
 
   prefs: Prefs;
   userProfile: UserProfile;
+  otherProfiles: SavedSenderProfile[];
+  activeProfileId: string;
+  avatarUrl: string | null;
   theme: ThemeMode;
+  fontSizeOffset: FontScaleOffset;
   isSidebarExpanded: boolean;
 
   accessCode: string | null;
@@ -123,10 +140,12 @@ export interface MunshiStoreState {
   currentTTSBlockId: string | null;
 
   showSendModal: boolean;
+  sendDraftOverride: Draft | null;
   showLangChangeDialog: { targetLang: Lang } | null;
   showCustomTypeModal: boolean;
   showShortcutsModal: boolean;
   showProfileModal: boolean;
+  profileModalTarget: ProfileModalTarget;
 
   setShowSignInModal: (show: boolean) => void;
   setAuthSession: (user: AuthUser | null) => void;
@@ -142,8 +161,13 @@ export interface MunshiStoreState {
   toggleSidebar: () => void;
   setSidebarExpanded: (expanded: boolean) => void;
   setTheme: (theme: ThemeMode) => void;
+  setFontSizeOffset: (offset: FontScaleOffset) => void;
   setUserProfile: (profile: Partial<UserProfile>) => void;
   saveUserProfile: (profile: UserProfile) => Promise<boolean>;
+  setActiveProfileId: (profileId: string) => void;
+  saveOtherProfile: (profile: UserProfile, profileId?: string) => Promise<SavedSenderProfile | null>;
+  deleteOtherProfile: (profileId: string) => Promise<boolean>;
+  saveAvatarUrl: (avatarUrl: string | null) => Promise<boolean>;
   setAccessCode: (code: string) => void;
   setAccessDenied: (denied: boolean) => void;
   setPrefs: (partial: Partial<Prefs>) => void;
@@ -166,11 +190,12 @@ export interface MunshiStoreState {
   setError: (error: ApiError | null, retryAction?: (() => void) | null) => void;
   setActivePhoneTab: (tab: 'capture' | 'document') => void;
   setIsPlayingTTS: (playing: boolean, blockId?: string | null) => void;
-  setShowSendModal: (show: boolean) => void;
+  setShowSendModal: (show: boolean, targetDraft?: Draft | null) => void;
   setShowLangChangeDialog: (dialog: { targetLang: Lang } | null) => void;
   setShowCustomTypeModal: (show: boolean) => void;
   setShowShortcutsModal: (show: boolean) => void;
   setShowProfileModal: (show: boolean) => void;
+  openProfileModal: (target: ProfileModalTarget) => void;
   updateDraftBlock: (blockId: string, newText: string) => void;
   commitDraftBlockEdit: (blockId: string, newText: string) => void;
   verifyDraftBlock: (blockId: string) => void;
@@ -279,6 +304,24 @@ function loadInitialTheme(): ThemeMode {
   return 'light';
 }
 
+function applyFontSizeOffset(offset: FontScaleOffset): void {
+  if (typeof window === 'undefined') return;
+  try {
+    document.documentElement.style.setProperty('--munshi-font-offset', `${offset}px`);
+  } catch (err) {
+    console.error('Failed to apply font size offset', err);
+  }
+}
+
+function loadInitialFontSizeOffset(): FontScaleOffset {
+  const saved = readStorageItem(LOCAL_STORAGE_FONT_SIZE_KEY);
+  const parsed = saved !== null ? Number.parseInt(saved, 10) : NaN;
+  if (parsed === 0 || parsed === 1 || parsed === 2 || parsed === 3 || parsed === 4) {
+    return parsed;
+  }
+  return 1;
+}
+
 function loadInitialSidebar(): boolean {
   if (typeof window === 'undefined') return false;
   const saved = readStorageItem(LOCAL_STORAGE_SIDEBAR_KEY);
@@ -347,12 +390,16 @@ function markCloudCaseDeleted(caseId: string): void {
   }
 }
 
-function scheduleCloudDraftSave(delayMs = 1200): void {
+const AUTO_SAVE_DEBOUNCE_MS = 600;
+
+function scheduleCloudDraftSave(delayMs = AUTO_SAVE_DEBOUNCE_MS): void {
   if (typeof window === 'undefined') return;
   cancelScheduledCloudDraftSave();
   cloudSaveTimer = setTimeout(() => {
     cloudSaveTimer = null;
-    void useMunshiStore.getState().syncDraftToCloud();
+    const state = useMunshiStore.getState();
+    if (!state.draft || state.draft.blocks.length === 0) return;
+    state.saveCurrentDraft();
   }, delayMs);
 }
 
@@ -366,6 +413,9 @@ function scheduleCloudProfileSave(delayMs = 400): void {
       const { MunshiApiClient } = await import('@/lib/api-client');
       await MunshiApiClient.updateProfile({
         userProfile: state.userProfile,
+        otherProfiles: state.otherProfiles,
+        activeProfileId: state.activeProfileId,
+        avatarUrl: state.avatarUrl,
         prefs: state.prefs,
         theme: state.theme,
         editorViewMode: state.editorViewMode,
@@ -395,7 +445,11 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
 
   prefs: defaultPrefs,
   userProfile: defaultProfile,
+  otherProfiles: [],
+  activeProfileId: SELF_PROFILE_ID,
+  avatarUrl: null,
   theme: 'light',
+  fontSizeOffset: 1,
   isSidebarExpanded: false,
   accessCode: null,
   isAccessDenied: false,
@@ -414,10 +468,12 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   currentTTSBlockId: null,
 
   showSendModal: false,
+  sendDraftOverride: null,
   showLangChangeDialog: null,
   showCustomTypeModal: false,
   showShortcutsModal: false,
   showProfileModal: false,
+  profileModalTarget: null,
 
   setShowSignInModal: (show) => set({ showSignInModal: show }),
 
@@ -467,11 +523,36 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       if (profileData) {
         const hasCloudProfile = Boolean(profileData.userProfile.fullName.trim());
         const nextTheme = hasCloudProfile ? profileData.theme : get().theme;
+        const cloudOtherProfiles = Array.isArray(profileData.otherProfiles)
+          ? profileData.otherProfiles
+          : [];
+        const cloudActiveId = profileData.activeProfileId || SELF_PROFILE_ID;
+        const validActiveId =
+          cloudActiveId === SELF_PROFILE_ID ||
+          cloudActiveId === 'custom' ||
+          cloudOtherProfiles.some((p) => p.id === cloudActiveId)
+            ? cloudActiveId
+            : SELF_PROFILE_ID;
+
         updates.userProfile = profileData.userProfile;
+        updates.otherProfiles = cloudOtherProfiles;
+        updates.activeProfileId = validActiveId;
+        updates.avatarUrl = profileData.avatarUrl ?? null;
         updates.prefs = profileData.prefs;
         updates.theme = nextTheme;
         updates.editorViewMode = profileData.editorViewMode;
         updates.isProfileLoaded = true;
+        writeStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY, JSON.stringify(cloudOtherProfiles));
+        writeStorageItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY, validActiveId);
+        if (profileData.avatarUrl) {
+          writeStorageItem(LOCAL_STORAGE_AVATAR_KEY, profileData.avatarUrl);
+        } else if (typeof window !== 'undefined') {
+          try {
+            localStorage.removeItem(LOCAL_STORAGE_AVATAR_KEY);
+          } catch {
+            // ignore storage errors
+          }
+        }
         writeStorageItem(LOCAL_STORAGE_THEME_KEY, nextTheme);
         applyThemeClass(nextTheme);
       }
@@ -498,6 +579,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(LOCAL_STORAGE_PROFILE_KEY);
+        localStorage.removeItem(LOCAL_STORAGE_OTHER_PROFILES_KEY);
+        localStorage.removeItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY);
+        localStorage.removeItem(LOCAL_STORAGE_AVATAR_KEY);
         sessionStorage.removeItem(ACCESS_CODE_KEY);
       } catch {
         // ignore storage errors
@@ -518,6 +602,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       focusedEvidenceId: null,
       lastSavedAt: null,
       userProfile: defaultProfile,
+      otherProfiles: [],
+      activeProfileId: SELF_PROFILE_ID,
+      avatarUrl: null,
       activeView: 'home',
     });
   },
@@ -733,6 +820,12 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     scheduleCloudProfileSave();
   },
 
+  setFontSizeOffset: (offset) => {
+    writeStorageItem(LOCAL_STORAGE_FONT_SIZE_KEY, String(offset));
+    applyFontSizeOffset(offset);
+    set({ fontSizeOffset: offset });
+  },
+
   setUserProfile: (profile) =>
     set((state) => {
       const updated = { ...state.userProfile, ...profile };
@@ -788,8 +881,160 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     return true;
   },
 
+  setActiveProfileId: (profileId) => {
+    const state = get();
+    const isValid =
+      profileId === SELF_PROFILE_ID ||
+      profileId === 'custom' ||
+      state.otherProfiles.some((p) => p.id === profileId);
+    const nextId = isValid ? profileId : SELF_PROFILE_ID;
+    writeStorageItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY, nextId);
+    set({ activeProfileId: nextId });
+    scheduleCloudProfileSave();
+  },
+
+  saveOtherProfile: async (profile, profileId) => {
+    const { UserProfileSchema } = await import('@/contracts');
+    const parsed = UserProfileSchema.safeParse(profile);
+    if (!parsed.success) return null;
+
+    const trimmed: UserProfile = {
+      fullName: parsed.data.fullName,
+      email: parsed.data.email,
+      phone: parsed.data.phone,
+      address: parsed.data.address,
+      designation: parsed.data.designation || undefined,
+      organization: parsed.data.organization || undefined,
+    };
+
+    const state = get();
+    const existingIdx = profileId
+      ? state.otherProfiles.findIndex((p) => p.id === profileId)
+      : -1;
+
+    const savedItem: SavedSenderProfile = {
+      ...trimmed,
+      id: existingIdx >= 0 ? state.otherProfiles[existingIdx].id : generateProfileId(),
+    };
+
+    const nextList =
+      existingIdx >= 0
+        ? state.otherProfiles.map((p, idx) => (idx === existingIdx ? savedItem : p))
+        : [...state.otherProfiles, savedItem];
+
+    if (profileSaveTimer) clearTimeout(profileSaveTimer);
+
+    if (state.authStatus === 'authenticated') {
+      try {
+        const { MunshiApiClient } = await import('@/lib/api-client');
+        const result = await MunshiApiClient.updateProfile({
+          otherProfiles: nextList,
+          activeProfileId: state.activeProfileId,
+        });
+        const syncedList = Array.isArray(result.otherProfiles) ? result.otherProfiles : nextList;
+        writeStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY, JSON.stringify(syncedList));
+        set({ otherProfiles: syncedList });
+        return savedItem;
+      } catch (err) {
+        console.error('Failed to save other profile', err);
+        return null;
+      }
+    }
+
+    writeStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY, JSON.stringify(nextList));
+    set({ otherProfiles: nextList });
+    return savedItem;
+  },
+
+  deleteOtherProfile: async (profileId) => {
+    const state = get();
+    const nextList = state.otherProfiles.filter((p) => p.id !== profileId);
+    const nextActiveId =
+      state.activeProfileId === profileId ? SELF_PROFILE_ID : state.activeProfileId;
+
+    if (profileSaveTimer) clearTimeout(profileSaveTimer);
+
+    if (state.authStatus === 'authenticated') {
+      try {
+        const { MunshiApiClient } = await import('@/lib/api-client');
+        const result = await MunshiApiClient.updateProfile({
+          otherProfiles: nextList,
+          activeProfileId: nextActiveId,
+        });
+        const syncedList = Array.isArray(result.otherProfiles) ? result.otherProfiles : nextList;
+        writeStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY, JSON.stringify(syncedList));
+        writeStorageItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY, nextActiveId);
+        set({ otherProfiles: syncedList, activeProfileId: nextActiveId });
+        return true;
+      } catch (err) {
+        console.error('Failed to delete other profile', err);
+        return false;
+      }
+    }
+
+    writeStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY, JSON.stringify(nextList));
+    writeStorageItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY, nextActiveId);
+    set({ otherProfiles: nextList, activeProfileId: nextActiveId });
+    return true;
+  },
+
+  saveAvatarUrl: async (avatarUrl) => {
+    const normalized = avatarUrl?.trim() ? avatarUrl.trim() : null;
+    if (normalized !== null) {
+      const { AvatarUrlSchema } = await import('@/contracts');
+      const parsed = AvatarUrlSchema.safeParse(normalized);
+      if (!parsed.success) return false;
+    }
+
+    const state = get();
+    if (state.authStatus === 'authenticated') {
+      try {
+        const { MunshiApiClient } = await import('@/lib/api-client');
+        const result = await MunshiApiClient.updateProfile({
+          avatarUrl: normalized ?? '',
+        });
+        const savedAvatar = result.avatarUrl ?? null;
+        if (savedAvatar) {
+          writeStorageItem(LOCAL_STORAGE_AVATAR_KEY, savedAvatar);
+        } else if (typeof window !== 'undefined') {
+          try {
+            localStorage.removeItem(LOCAL_STORAGE_AVATAR_KEY);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        set({ avatarUrl: savedAvatar });
+        return true;
+      } catch (err) {
+        console.error('Failed to save profile picture', err);
+        return false;
+      }
+    }
+
+    if (normalized) {
+      writeStorageItem(LOCAL_STORAGE_AVATAR_KEY, normalized);
+    } else if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_AVATAR_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    set({ avatarUrl: normalized });
+    return true;
+  },
+
   setShowShortcutsModal: (show) => set({ showShortcutsModal: show }),
-  setShowProfileModal: (show) => set({ showProfileModal: show }),
+  setShowProfileModal: (show) =>
+    set({
+      showProfileModal: show,
+      profileModalTarget: show ? { mode: 'self' } : null,
+    }),
+  openProfileModal: (target) =>
+    set({
+      showProfileModal: Boolean(target),
+      profileModalTarget: target,
+    }),
 
   setAccessCode: (code) => {
     writeStorageItem(ACCESS_CODE_KEY, code, 'session');
@@ -896,8 +1141,13 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const state = get();
     if (state.draftHistoryIndex <= 0) return;
     const newIndex = state.draftHistoryIndex - 1;
+    const nextDraft = state.draftHistory[newIndex];
+    persistSession({ caseState: state.caseState, draft: nextDraft, contacts: state.contacts });
+    if (nextDraft && nextDraft.blocks.length > 0) {
+      scheduleCloudDraftSave(400);
+    }
     set({
-      draft: state.draftHistory[newIndex],
+      draft: nextDraft,
       draftHistoryIndex: newIndex,
     });
   },
@@ -906,8 +1156,13 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const state = get();
     if (state.draftHistoryIndex >= state.draftHistory.length - 1) return;
     const newIndex = state.draftHistoryIndex + 1;
+    const nextDraft = state.draftHistory[newIndex];
+    persistSession({ caseState: state.caseState, draft: nextDraft, contacts: state.contacts });
+    if (nextDraft && nextDraft.blocks.length > 0) {
+      scheduleCloudDraftSave(400);
+    }
     set({
-      draft: state.draftHistory[newIndex],
+      draft: nextDraft,
       draftHistoryIndex: newIndex,
     });
   },
@@ -922,8 +1177,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
         ),
       };
       persistSession({ caseState: state.caseState, draft: updatedDraft, contacts: state.contacts });
-      if (state.authStatus === 'authenticated' && state.activeCaseId) {
-        scheduleCloudDraftSave(1500);
+      if (updatedDraft.blocks.length > 0) {
+        scheduleCloudDraftSave();
       }
       return { draft: updatedDraft };
     }),
@@ -960,6 +1215,9 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
         ),
       };
       persistSession({ caseState: state.caseState, draft: updatedDraft, contacts: state.contacts });
+      if (updatedDraft.blocks.length > 0) {
+        scheduleCloudDraftSave(400);
+      }
       return { draft: updatedDraft };
     }),
 
@@ -1060,7 +1318,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   setIsPlayingTTS: (playing, blockId = null) =>
     set({ isPlayingTTS: playing, currentTTSBlockId: blockId }),
 
-  setShowSendModal: (show) => set({ showSendModal: show }),
+  setShowSendModal: (show, targetDraft = null) =>
+    set({ showSendModal: show, sendDraftOverride: show ? targetDraft : null }),
   setShowLangChangeDialog: (dialog) => set({ showLangChangeDialog: dialog }),
   setShowCustomTypeModal: (show) => set({ showCustomTypeModal: show }),
 
@@ -1088,6 +1347,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       isPlayingTTS: false,
       currentTTSBlockId: null,
       showSendModal: false,
+      sendDraftOverride: null,
       showLangChangeDialog: null,
       showCustomTypeModal: false,
     });
@@ -1179,7 +1439,28 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       ...defaultProfile,
       ...readStorageJson<UserProfile>(LOCAL_STORAGE_PROFILE_KEY),
     };
+    const rawOtherProfiles = readStorageItem(LOCAL_STORAGE_OTHER_PROFILES_KEY);
+    let otherProfiles: SavedSenderProfile[] = [];
+    if (rawOtherProfiles) {
+      try {
+        const parsed = JSON.parse(rawOtherProfiles);
+        if (Array.isArray(parsed)) otherProfiles = parsed as SavedSenderProfile[];
+      } catch {
+        otherProfiles = [];
+      }
+    }
+    const storedActiveId = readStorageItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY);
+    const activeProfileId =
+      storedActiveId &&
+      (storedActiveId === SELF_PROFILE_ID ||
+        storedActiveId === 'custom' ||
+        otherProfiles.some((p) => p.id === storedActiveId))
+        ? storedActiveId
+        : SELF_PROFILE_ID;
+    const storedAvatar = readStorageItem(LOCAL_STORAGE_AVATAR_KEY);
+    const avatarUrl = storedAvatar && storedAvatar.trim() ? storedAvatar : null;
     const theme = loadInitialTheme();
+    const fontSizeOffset = loadInitialFontSizeOffset();
     const isSidebarExpanded = loadInitialSidebar();
     const session = loadInitialSession();
     const accessCode = readStorageItem(ACCESS_CODE_KEY, 'session');
@@ -1188,11 +1469,16 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       savedMode === 'side-by-side' ? 'side-by-side' : 'single';
 
     applyThemeClass(theme);
+    applyFontSizeOffset(fontSizeOffset);
 
     set({
       prefs,
       userProfile,
+      otherProfiles,
+      activeProfileId,
+      avatarUrl,
       theme,
+      fontSizeOffset,
       isSidebarExpanded,
       editorViewMode,
       caseState: session.caseState,

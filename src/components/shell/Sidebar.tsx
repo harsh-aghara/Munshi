@@ -7,12 +7,12 @@ import { getDocTypeById } from '@/config/doctypes';
 import { t } from '@/lib/i18n';
 import { ROUTES, getEditorHref } from '@/lib/routes';
 import { InlineRenameInput } from '@/components/common/InlineRenameInput';
+import { ProfileAvatar } from '@/components/profile/ProfileAvatar';
 import {
   PenLine,
   Settings,
   FileEdit,
   PanelLeftClose,
-  User,
   Pin,
   FileText,
   Trash2,
@@ -32,6 +32,7 @@ export const Sidebar: React.FC = () => {
     toggleSidebar,
     setSidebarExpanded,
     userProfile,
+    avatarUrl,
     authStatus,
     authUser,
     savedCases,
@@ -195,7 +196,7 @@ export const Sidebar: React.FC = () => {
                 <span className="font-serif text-lg font-bold text-munshi-foreground tracking-tight block leading-tight">
                   Munshi
                 </span>
-                <span className="text-[11px] text-munshi-muted block font-sans">
+                <span className="text-[length:calc(11px+var(--munshi-font-offset,1px))] text-munshi-muted block font-sans">
                   मुंशी Studio
                 </span>
               </div>
@@ -289,7 +290,7 @@ export const Sidebar: React.FC = () => {
                   {t('nav.active_editor', prefs.uiLang)}
                 </span>
                 {draft && draft.version > 1 && (
-                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
+                  <span className="px-1.5 py-0.2 rounded text-[length:calc(10px+var(--munshi-font-offset,1px))] font-bold bg-munshi-accent-soft text-munshi-accent-strong shrink-0">
                     v{draft.version}
                   </span>
                 )}
@@ -357,10 +358,10 @@ export const Sidebar: React.FC = () => {
             )}
 
             <div className="flex items-center justify-between px-2 mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-munshi-muted">
+              <span className="text-[length:calc(10px+var(--munshi-font-offset,1px))] font-bold uppercase tracking-wider text-munshi-muted">
                 {t('nav.recent_documents', prefs.uiLang)}
               </span>
-              <span className="text-[10px] text-munshi-muted/80 font-mono">
+              <span className="text-[length:calc(10px+var(--munshi-font-offset,1px))] text-munshi-muted/80 font-mono">
                 {recentDocs.length}
               </span>
             </div>
@@ -400,7 +401,7 @@ export const Sidebar: React.FC = () => {
                               {doc.title || 'Untitled'}
                             </p>
                           )}
-                          <div className="flex items-center gap-1.5 text-[10px] text-munshi-muted">
+                          <div className="flex items-center gap-1.5 text-[length:calc(10px+var(--munshi-font-offset,1px))] text-munshi-muted">
                             <span className="truncate">
                               {docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : doc.docType}
                             </span>
@@ -496,7 +497,7 @@ export const Sidebar: React.FC = () => {
                 <div className="text-xs font-semibold text-munshi-foreground truncate">
                   Sign in
                 </div>
-                <div className="text-[10px] text-munshi-muted truncate">
+                <div className="text-[length:calc(10px+var(--munshi-font-offset,1px))] text-munshi-muted truncate">
                   Sync drafts with Google
                 </div>
               </div>
@@ -516,19 +517,18 @@ export const Sidebar: React.FC = () => {
               isSidebarExpanded ? 'px-3 py-2 gap-2.5 justify-start text-left' : 'h-10 w-10 justify-center mx-auto'
             }`}
           >
-            <div className="h-7 w-7 rounded-lg bg-munshi-accent-soft text-munshi-accent-strong flex items-center justify-center font-bold text-xs shrink-0">
-              {hasProfile
-                ? userProfile.fullName.charAt(0).toUpperCase()
-                : authUser?.name
-                  ? authUser.name.charAt(0).toUpperCase()
-                  : <User className="h-3.5 w-3.5" />}
-            </div>
+            <ProfileAvatar
+              size="sm"
+              avatarUrl={avatarUrl}
+              googleImageUrl={authUser?.image}
+              name={hasProfile ? userProfile.fullName : authUser?.name}
+            />
             {isSidebarExpanded && (
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold text-munshi-foreground truncate">
                   {hasProfile ? userProfile.fullName : authUser?.name || t('nav.profile', prefs.uiLang)}
                 </div>
-                <div className="text-[10px] text-munshi-muted truncate">
+                <div className="text-[length:calc(10px+var(--munshi-font-offset,1px))] text-munshi-muted truncate">
                   {userProfile.email || authUser?.email || 'Set sender details'}
                 </div>
               </div>

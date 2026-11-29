@@ -12,6 +12,7 @@ import {
   runDraftStreamWithActivity,
   runTranslateStreamWithActivity,
 } from '@/lib/draft-stream-activity';
+import { getActiveSenderContext } from '@/lib/profiles';
 import {
   PenTool,
   Mic,
@@ -28,6 +29,8 @@ export const FloatingCorrectionBar: React.FC = () => {
     setDraft,
     caseState,
     userProfile,
+    otherProfiles,
+    activeProfileId,
     setCaseState,
     prefs,
     setPrefs,
@@ -230,7 +233,8 @@ export const FloatingCorrectionBar: React.FC = () => {
             instruction: params.instruction,
             toneChange: params.toneChange,
             currentDraft: snapshotDraft,
-            senderProfile: userProfile,
+            senderProfile: getActiveSenderContext(userProfile, otherProfiles, activeProfileId)
+              .senderProfile,
           },
           snapshotDraft,
           initialOrbState: 'solving',

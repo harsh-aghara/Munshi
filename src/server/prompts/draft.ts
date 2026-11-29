@@ -31,6 +31,89 @@ export const DraftLlmOutputSchema = z.object({
 
 export type DraftLlmOutput = z.infer<typeof DraftLlmOutputSchema>;
 
+const DOC_TYPE_STANDARDS: Record<string, string> = {
+  grievance:
+    'Structure: (1) Opening stating the grievance and key account/reference IDs; (2) Detailed chronological account of the issue, dates, amounts, and prior complaint/ticket references; (3) Clear statement of impact and specific redressal/action requested within a reasonable timeline.',
+  billing_dispute:
+    'Structure: (1) Opening citing account number, invoice/bill number, billing period, and disputed amount; (2) Itemized explanation of the billing discrepancy vs. expected charges or prior payments; (3) Request for bill rectification, refund/credit adjustment, and hold on late fees or disconnection.',
+  consumer_complaint:
+    'Structure: (1) Opening identifying product/service, seller/vendor, purchase date, order/receipt number, and amount paid; (2) Detailed description of defect/deficiency, warranty coverage, and prior support interactions; (3) Specific remedy sought (repair, replacement, or refund) and deadline.',
+  rti:
+    'Structure: Formal RTI Application. Address recipient as the Public Information Officer (PIO); cite Section 6(1) of the Right to Information Act, 2005 in the subject; present numbered, specific, unambiguous information queries with exact date ranges/references; note fee/BPL status if provided and request response within the 30-day statutory period.',
+  formal_application:
+    'Structure: (1) Clear statement of the application purpose and applicant credentials/reference IDs; (2) Detailed supporting grounds, relevant dates, and eligibility/context; (3) Polite request for approval/action and reference to enclosed supporting documents.',
+  certificate_request:
+    'Structure: (1) Request specifying the exact certificate type and applicant identifiers (name, roll/employee ID, department, service/study dates); (2) Clear reason/purpose for the request and any deadline; (3) Polite request for timely issuance.',
+  internship_email:
+    'Structure: (1) Clear opening stating target internship role, department, organization, and posting reference; (2) Concise yet thorough summary of academic background, relevant skills, projects, and availability dates; (3) Mention of attached resume/portfolio and polite call-to-action.',
+  job_application:
+    'Structure: (1) Opening naming the exact position, job reference ID, and organization; (2) In-depth alignment of experience, measurable achievements, and skills with the role (plus compensation expectation only if stated); (3) Mention of attached CV and availability for an interview.',
+  leave_email:
+    'Structure: (1) Clear request stating leave type, exact start/end dates, and total duration; (2) Appropriate reason/context; (3) Work handover/coverage plan during absence and contactability if urgent.',
+  resignation:
+    'Structure: (1) Formal notice of resignation stating position, organization, and exact last working day; (2) Sincere expression of gratitude for opportunities and growth; (3) Commitment to smooth knowledge transfer and handover.',
+  recommendation_request:
+    'Structure: (1) Courteous request naming target program/role and deadline; (2) Reminder of relationship, courses/projects worked on together, and key achievements to highlight; (3) Offer to share CV, SOP, and submission instructions.',
+  followup:
+    'Structure: (1) Reference to the original email/application subject, reference number, and exact date sent; (2) Concise recap of the pending matter or question; (3) Polite request for a status update or next steps.',
+  thankyou:
+    'Structure: (1) Direct expression of gratitude for the specific gesture, help, or occasion; (2) Meaningful detail on its positive impact; (3) Warm closing wish.',
+  general_email:
+    'Structure: (1) Clear opening stating purpose and any reference/context; (2) Well-organized, thorough body paragraphs covering all relevant facts, dates, and details; (3) Explicit next steps or call-to-action.',
+  general_letter:
+    'Structure: (1) Opening stating purpose and key identifiers; (2) Detailed, well-organized body paragraphs presenting all relevant facts, chronology, and context; (3) Clear conclusion stating requested action or outcome.',
+  abstract:
+    'Structure: Formal academic abstract covering Background/Problem, Objective, Methodology/Approach, Key Findings/Arguments, and Conclusion/Significance in cohesive, publication-grade prose.',
+  sop:
+    'Structure: Compelling Statement of Purpose organized into logical sections/paragraphs: (1) Motivation & intellectual hook; (2) Academic background, key projects/research, and skills; (3) Relevant professional/practical experience; (4) Alignment with the target program and institution; (5) Clear short- and long-term career goals.',
+  summary:
+    'Structure: Analytical summary using clear headings or well-structured paragraphs: (1) Overview & Scope; (2) Key Points, Evidence & Findings; (3) Conclusions & Takeaways.',
+  meeting_minutes:
+    'Structure: Formal Minutes of Meeting using heading + body blocks: (1) Meeting Details (date, attendees, chair); (2) Agenda Overview; (3) Key Discussions & Decisions; (4) Action Items with owners and deadlines.',
+  poem:
+    'Structure: Evocative title and crafted stanzas with deliberate line breaks, imagery, and rhythm matching the requested poetic form (haiku, sonnet, ghazal, or free verse).',
+  short_story:
+    'Structure: Complete narrative arc across well-paced paragraphs: Setting & Characters, Inciting Incident & Rising Action, Climax, and Resolution.',
+  speech_toast:
+    'Structure: (1) Warm greeting to the audience/honoree and engaging opening hook; (2) Meaningful, well-paced stories or thematic reflections; (3) Memorable closing wish or toast.',
+  greeting:
+    'Structure: (1) Warm occasion greeting or invitation announcement; (2) Key event/personal details (date, time, venue, message); (3) Heartfelt closing wishes and sender name.',
+};
+
+function buildLayoutSpecification(layout: string): string {
+  if (layout === 'email') {
+    return `Layout 'email' (strict block standards; omit postal address headers):
+- subject: Specific, scannable one-line subject summarizing purpose and key reference/role (do NOT include a leading "Subject:" prefix).
+- salutation: Address the recipient directly by name/title when known from facts, recipient details, or attachments (e.g., "Dear Dr. Verma," or "Dear Priya Sharma,"); if no person is named, address the specific role/team (e.g., "Dear Hiring Manager," or "Dear Admissions Committee,").
+- body: Multiple well-structured, in-depth paragraphs (opening purpose, thorough elaboration of all relevant facts/dates/references/qualifications, and clear next steps/call-to-action).
+- closing: Professional sign-off (e.g., "Sincerely," or "Best regards,") followed on a new line by the Sender's Full Name, and below the name any relevant grounded signature details (role/title, organization/institution, phone number, email address). Never leave just the sign-off without the sender's name and details below it.`;
+  }
+
+  if (layout === 'letter') {
+    return `Layout 'letter' (strict block standards):
+- sender: Sender's Full Name on the first line, followed on separate lines by relevant designation/ID (if any), residential/office address, phone number, and email address (only grounded details; no recipient info).
+- date: Properly formatted date (use Default Date unless user specifies another date).
+- recipient: Formal addressee block starting with "To," (or target-language equivalent), followed on separate lines by: (a) Recipient Person's Name and/or Official Designation/Title when known, (b) Department/Division (if known), (c) Organization/Office Name, and (d) Office Location/Address (only if verified/stated).
+- subject: Concise, formal one-line subject summarizing the exact purpose and primary reference/ID (do NOT include a leading "Subject:" prefix).
+- salutation: Formal salutation addressed to the recipient by name/title when known (e.g., "Dear Mr./Ms. <Name>," or "Respected <Name/Designation>,"), or "Respected Sir/Madam," when unnamed.
+- body: Multiple in-depth, logically ordered paragraphs (or heading + body sections for complex matters) covering: opening purpose with key identifiers, thorough chronological facts/evidence, and specific action/resolution requested.
+- closing: Formal sign-off (e.g., "Yours faithfully," or "Yours sincerely,") followed on a new line by the Sender's Full Name, and below the name relevant sender details (designation/title, phone number, email, or reference ID if appropriate). Never leave just "Yours faithfully," without the sender's name and details below it.
+- enclosures: Include only when documents are attached or explicitly referenced as enclosed; list each enclosed document clearly on numbered lines (do NOT include a leading "Enclosures:" prefix).`;
+  }
+
+  if (layout === 'verse') {
+    return `Layout 'verse' (strict block standards):
+- title: Evocative title matching the theme and tone.
+- stanza: Well-crafted stanza blocks preserving intentional line breaks (\\n) and meter/form.
+- closing: Optional poet/sender attribution only if specified.`;
+  }
+
+  return `Layout 'prose' (strict block standards):
+- title: Clear, formal, descriptive title appropriate to the document type.
+- heading & body: Organize into thorough, well-structured sections using heading and body blocks (or multi-paragraph body blocks for continuous prose/essays/stories), covering all relevant facts and context in depth without filler.
+- closing: Include a closing sign-off with sender/speaker name when appropriate (e.g., speeches or greetings with a named sender).`;
+}
+
 export function buildDraftPrompt(options: {
   caseState: CaseState;
   letterLang: string;
@@ -79,14 +162,8 @@ export function buildDraftPrompt(options: {
     documentLang: letterLang,
   });
 
-  const layoutRule =
-    layout === 'email'
-      ? "Layout 'email': output subject, salutation, body, closing; omit postal address headers."
-      : layout === 'letter'
-        ? "Layout 'letter': output sender, date, recipient, subject, salutation, body, closing, and enclosures as needed."
-        : layout === 'verse'
-          ? "Layout 'verse': output title, stanza blocks (preserving line breaks), and closing as needed."
-          : "Layout 'prose': output title, heading, and body blocks.";
+  const layoutRule = buildLayoutSpecification(layout);
+  const typeStandard = DOC_TYPE_STANDARDS[caseState.docType];
 
   const systemPrompt = `You are Munshi's Drafting Engine.
 
@@ -95,14 +172,15 @@ Write EVERY block strictly in ${targetLangLabel} using ${targetLangScript} scrip
 
 CONFIGURATION:
 - Type: "${caseState.docType}" | Layout: "${layout}" | Roles order: [${skeleton.join(', ')}] | Default Date (use unless user specifies another date): "${today}"
-- ${layoutRule}
+- ${layoutRule}${typeStandard ? `\n- ${typeStandard}` : ''}
 ${toneInstruction}
 
 RULES:
-1. Document Voice (Never Echo Commands): Write strictly in the document's own finished, natural voice (e.g., first-person applicant/sender for letters/applications). Treat briefs, transcripts, and edit instructions strictly as directions ABOUT what to write or change—NEVER copy or paraphrase meta-commands (such as "should be updated to", "update X to Y", "change the date", "put X in enclosures", "write that...") into the prose. Integrate details organically into the right block (e.g., 'date', 'sender', 'recipient', 'subject', 'body', 'enclosures').
-2. Grounding & Relevance: Rely only on established facts, source inputs, edit instructions, and verified contacts. Never invent phone numbers, emails, IDs, dates, or amounts, and include only details relevant to this document's purpose.
-3. Recipient & Enclosures: Format recipient using only verified or explicitly stated organization, department, location, and contact details. Never copy or infer the recipient's city or address from the sender's residential address; omit unknown location lines. Include an 'enclosures' block only when documents are attached or explicitly referenced as enclosed.
-4. Return ONLY valid JSON: { "blocks": [{ "role": string, "text": string, "evidenceSnippet"?: string }] }`;
+1. Document Voice (Never Echo Commands): Write strictly in the document's own finished, natural voice (e.g., first-person applicant/sender for letters/applications). Treat briefs, transcripts, and edit instructions strictly as directions ABOUT what to write or change—NEVER copy or paraphrase meta-commands (such as "should be updated to", "update X to Y", "change the date", "put X in enclosures", "write that...") into the prose. Integrate details organically into the right block (e.g., 'date', 'sender', 'recipient', 'subject', 'body', 'closing', 'enclosures').
+2. Completeness, Depth & Precision: Populate EVERY applicable block in depth and to the highest professional standard. Include ALL relevant established facts (recipient name/"to whom", sender name & signature details below the closing, dates, reference/account/invoice numbers, amounts, and key grounds) in their proper blocks—never omit them. Conversely, keep every block clean and purposeful: do NOT dump superfluous, off-topic, or unnecessary details into a block where they do not belong.
+3. Grounding & Relevance: Rely only on established facts, source inputs, edit instructions, and verified contacts. Never invent phone numbers, emails, IDs, dates, or amounts, and include only details relevant to this document's purpose.
+4. Recipient & Enclosures: Format recipient using only verified or explicitly stated person name, designation, organization, department, location, and contact details. Never copy or infer the recipient's city or address from the sender's residential address; omit unknown location lines. Include an 'enclosures' block only when documents are attached or explicitly referenced as enclosed.
+5. Return ONLY valid JSON: { "blocks": [{ "role": string, "text": string, "evidenceSnippet"?: string }] }`;
 
   const userParts: string[] = [];
 
@@ -152,6 +230,8 @@ RULES:
   if (caseState.recipientHint || (caseState.contacts && caseState.contacts.length > 0)) {
     const recipientDetails: string[] = ['RECIPIENT & VERIFIED CONTACT DETAILS:'];
     if (caseState.recipientHint) {
+      if (caseState.recipientHint.name) recipientDetails.push(`- Recipient Person Name: "${caseState.recipientHint.name}"`);
+      if (caseState.recipientHint.designation) recipientDetails.push(`- Recipient Designation / Title: "${caseState.recipientHint.designation}"`);
       recipientDetails.push(`- Official Organization / Office: "${caseState.recipientHint.org}"`);
       if (caseState.recipientHint.dept) recipientDetails.push(`- Department: "${caseState.recipientHint.dept}"`);
       if (caseState.recipientHint.location) recipientDetails.push(`- Location: "${caseState.recipientHint.location}"`);

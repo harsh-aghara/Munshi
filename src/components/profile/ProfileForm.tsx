@@ -11,7 +11,7 @@ import {
   Check,
   Loader2,
   AlertCircle,
-  AlertTriangle,
+  Info,
 } from 'lucide-react';
 import type { UserProfile } from '@/store/useMunshiStore';
 import { Button } from '@/components/ui/Button';
@@ -203,7 +203,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
           aria-live="polite"
           className="flex items-center gap-1.5 text-[11px] text-munshi-accent-strong mt-1"
         >
-          <AlertTriangle className="h-3 w-3 shrink-0" />
+          <Info className="h-3.5 w-3.5 shrink-0" />
           <span>{warning}</span>
         </p>
       );

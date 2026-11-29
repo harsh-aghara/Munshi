@@ -4,6 +4,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
 import { getDocTypeById } from '@/config/doctypes';
 import { buildMailtoUrl, buildGmailUrl } from '@/lib/mailto';
+import { extractEmailComposition } from '@/lib/document-blocks';
+import {
+  MAX_ATTACHMENTS_PER_CASE,
+  MAX_TOTAL_BATCH_BYTES,
+  SUPPORTED_DOCUMENT_EXTENSIONS,
+  validateDocumentFile,
+} from '@/lib/document-validation';
 import {
   validateSendEmail,
   validateSendEmailField,
@@ -15,12 +22,12 @@ import {
   Mail,
   Send,
   ExternalLink,
-  Copy,
-  Check,
   ShieldCheck,
   ShieldAlert,
   FileText,
   AlertCircle,
+  Paperclip,
+  Plus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -28,40 +35,47 @@ import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import type { Contact } from '@/contracts';
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const SendModal: React.FC = () => {
   const {
     showSendModal,
     setShowSendModal,
     draft,
+    sendDraftOverride,
     contacts,
     prefs,
     caseState,
   } = useMunshiStore();
+  const targetDraft = sendDraftOverride ?? draft;
 
   const [toEmail, setToEmail] = useState('');
   const [subjectText, setSubjectText] = useState('');
   const [bodyText, setBodyText] = useState('');
-  const [copied, setCopied] = useState(false);
   const [clipboardFallbackNotice, setClipboardFallbackNotice] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [fieldErrors, setFieldErrors] = useState<SendEmailFieldErrors>({});
+  const [includedCaseDocIds, setIncludedCaseDocIds] = useState<string[]>([]);
+  const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const toEmailRef = useRef<HTMLInputElement | null>(null);
   const subjectRef = useRef<HTMLInputElement | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeDocTypeId = draft?.docType || caseState?.docType || prefs.lastDocType || '';
+  const activeDocTypeId = targetDraft?.docType || caseState?.docType || prefs.lastDocType || '';
   const docTypeDef = getDocTypeById(activeDocTypeId);
+  const caseDocs = caseState?.docs || [];
 
   useEffect(() => {
-    if (showSendModal && draft) {
-      const subjectBlock = draft.blocks.find((b) => b.role === 'subject');
-      const subject = subjectBlock ? subjectBlock.text : `${docTypeDef?.id || 'Letter'} Draft`;
-
-      const body = draft.blocks
-        .filter((b) => b.role !== 'subject' && b.role !== 'disclaimer')
-        .map((b) => b.text)
-        .join('\n\n');
+    if (showSendModal && targetDraft) {
+      const fallbackSubject = docTypeDef ? t(docTypeDef.labelKey, prefs.uiLang) : 'Draft';
+      const { subject, body } = extractEmailComposition(targetDraft, fallbackSubject);
 
       setSubjectText(subject);
       setBodyText(body);
@@ -73,12 +87,73 @@ export const SendModal: React.FC = () => {
         setSelectedContact(null);
         setToEmail('');
       }
+
+      setIncludedCaseDocIds((caseState?.docs || []).map((d) => d.id));
+      setExtraFiles([]);
+      setAttachmentError(null);
       setClipboardFallbackNotice(false);
       setFieldErrors({});
     }
-  }, [showSendModal, draft, contacts, docTypeDef]);
+  }, [showSendModal, targetDraft, contacts, docTypeDef, prefs.uiLang, caseState?.docs]);
 
-  if (!showSendModal || !draft) return null;
+  if (!showSendModal || !targetDraft) return null;
+
+  const includedCaseDocs = caseDocs.filter((d) => includedCaseDocIds.includes(d.id));
+  const totalAttachmentCount = includedCaseDocs.length + extraFiles.length;
+
+  const handleAttachFiles = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setAttachmentError(null);
+
+    const incoming = Array.from(fileList);
+    const nextExtra = [...extraFiles];
+    let totalBytes = nextExtra.reduce((sum, f) => sum + f.size, 0);
+
+    for (const file of incoming) {
+      if (includedCaseDocs.length + nextExtra.length >= MAX_ATTACHMENTS_PER_CASE) {
+        setAttachmentError(`Maximum ${MAX_ATTACHMENTS_PER_CASE} attachments allowed.`);
+        break;
+      }
+
+      const validation = validateDocumentFile(file);
+      if (!validation.valid) {
+        setAttachmentError(validation.error || 'Unsupported file.');
+        continue;
+      }
+
+      const isDuplicate =
+        nextExtra.some((f) => f.name === file.name && f.size === file.size) ||
+        includedCaseDocs.some((d) => d.name === file.name);
+      if (isDuplicate) {
+        setAttachmentError(`"${file.name}" is already attached.`);
+        continue;
+      }
+
+      if (totalBytes + file.size > MAX_TOTAL_BATCH_BYTES) {
+        const maxMb = Math.round(MAX_TOTAL_BATCH_BYTES / (1024 * 1024));
+        setAttachmentError(`Total attachment size cannot exceed ${maxMb} MB.`);
+        break;
+      }
+
+      nextExtra.push(file);
+      totalBytes += file.size;
+    }
+
+    setExtraFiles(nextExtra);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveCaseDoc = (docId: string) => {
+    setIncludedCaseDocIds((prev) => prev.filter((id) => id !== docId));
+    setAttachmentError(null);
+  };
+
+  const handleRemoveExtraFile = (index: number) => {
+    setExtraFiles((prev) => prev.filter((_, i) => i !== index));
+    setAttachmentError(null);
+  };
 
   const validateBeforeSend = () => {
     const result = validateSendEmail({
@@ -129,16 +204,6 @@ export const SendModal: React.FC = () => {
     }
 
     window.open(res.url, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleCopyBody = async () => {
-    try {
-      await navigator.clipboard.writeText(bodyText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      console.warn('Copy failed', e);
-    }
   };
 
   return (
@@ -266,7 +331,7 @@ export const SendModal: React.FC = () => {
             <Textarea
               ref={bodyRef}
               id="send-body"
-              rows={5}
+              rows={6}
               aria-invalid={Boolean(fieldErrors.body)}
               error={fieldErrors.body}
               value={bodyText}
@@ -289,6 +354,107 @@ export const SendModal: React.FC = () => {
             />
           </div>
 
+          {/* Attachments Section */}
+          <div className="rounded-xl border border-munshi-border bg-munshi-surface-subtle/50 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-munshi-foreground">
+                <Paperclip className="h-3.5 w-3.5 text-munshi-muted" />
+                <span>
+                  Attachments ({totalAttachmentCount}/{MAX_ATTACHMENTS_PER_CASE})
+                </span>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={SUPPORTED_DOCUMENT_EXTENSIONS.join(',')}
+                className="hidden"
+                onChange={(e) => handleAttachFiles(e.target.files)}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={totalAttachmentCount >= MAX_ATTACHMENTS_PER_CASE}
+                className="inline-flex items-center gap-1 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1 text-[11px] font-medium text-munshi-foreground hover:bg-munshi-surface-subtle disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Attach files</span>
+              </button>
+            </div>
+
+            {totalAttachmentCount === 0 ? (
+              <p className="text-[11px] text-munshi-muted">
+                No documents attached. You can attach supporting files here.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-0.5">
+                {includedCaseDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-munshi-accent" />
+                      <span className="truncate font-medium text-munshi-foreground" title={doc.name}>
+                        {doc.name}
+                      </span>
+                      <span className="shrink-0 rounded bg-munshi-surface-subtle px-1.5 py-0.5 text-[10px] text-munshi-muted">
+                        {doc.pages} {doc.pages === 1 ? 'page' : 'pages'} · From draft
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCaseDoc(doc.id)}
+                      aria-label={`Remove ${doc.name}`}
+                      className="shrink-0 rounded p-0.5 text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                {extraFiles.map((file, idx) => (
+                  <div
+                    key={`${file.name}-${file.size}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-munshi-border bg-munshi-surface px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-munshi-accent" />
+                      <span className="truncate font-medium text-munshi-foreground" title={file.name}>
+                        {file.name}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-munshi-muted">
+                        {formatFileSize(file.size)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveExtraFile(idx)}
+                      aria-label={`Remove ${file.name}`}
+                      className="shrink-0 rounded p-0.5 text-munshi-muted hover:text-munshi-foreground hover:bg-munshi-surface-subtle transition-colors cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {attachmentError && (
+              <p className="text-[11px] text-munshi-danger flex items-center gap-1">
+                <AlertCircle className="h-3 w-3 shrink-0" />
+                <span>{attachmentError}</span>
+              </p>
+            )}
+
+            {totalAttachmentCount > 0 && (
+              <p className="text-[11px] text-munshi-muted leading-snug">
+                Note: Browser email links cannot transfer local files automatically — please attach these files in your email client before sending.
+              </p>
+            )}
+          </div>
+
           {/* Fallback Warning */}
           {clipboardFallbackNotice && (
             <div className="flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/40">
@@ -298,35 +464,24 @@ export const SendModal: React.FC = () => {
           )}
 
           {/* Action buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-munshi-border">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-munshi-border">
             <Button
               variant="secondary"
               size="sm"
-              icon={copied ? <Check className="h-3.5 w-3.5 text-munshi-success" /> : <Copy className="h-3.5 w-3.5 text-munshi-muted" />}
-              onClick={handleCopyBody}
+              icon={<ExternalLink className="h-3.5 w-3.5 text-munshi-accent" />}
+              onClick={handleOpenGmail}
             >
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              <span>{t('send.open_gmail', prefs.uiLang)}</span>
             </Button>
 
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<ExternalLink className="h-3.5 w-3.5 text-munshi-accent" />}
-                onClick={handleOpenGmail}
-              >
-                <span>{t('send.open_gmail', prefs.uiLang)}</span>
-              </Button>
-
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<Send className="h-3.5 w-3.5" />}
-                onClick={handleOpenMailApp}
-              >
-                <span>{t('send.open_mail_app', prefs.uiLang)}</span>
-              </Button>
-            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Send className="h-3.5 w-3.5" />}
+              onClick={handleOpenMailApp}
+            >
+              <span>{t('send.open_mail_app', prefs.uiLang)}</span>
+            </Button>
           </div>
         </div>
       </div>

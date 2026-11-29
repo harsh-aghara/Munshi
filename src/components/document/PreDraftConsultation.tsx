@@ -16,6 +16,7 @@ import { t } from '@/lib/i18n';
 import { useAttachmentStaging } from '@/hooks/useAttachmentStaging';
 import { AttachmentTray } from '@/components/capture/AttachmentTray';
 import { MAX_ATTACHMENTS_PER_CASE } from '@/lib/document-validation';
+import { getActiveSenderContext } from '@/lib/profiles';
 import {
   HelpCircle,
   Volume2,
@@ -43,6 +44,8 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
   const {
     caseState,
     userProfile,
+    otherProfiles,
+    activeProfileId,
     setCaseState,
     removeCaseDoc,
     setDraft,
@@ -211,7 +214,8 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
           tone: prefs.tone || { id: 'formal' },
           params: effectiveCase.params || {},
           today: new Date().toISOString().split('T')[0],
-          senderProfile: userProfile,
+          senderProfile: getActiveSenderContext(userProfile, otherProfiles, activeProfileId)
+            .senderProfile,
         },
         snapshotDraft: initialDraft,
         initialOrbState: 'solving',
@@ -298,8 +302,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
             inputLang: updatedCase.inputLang,
             previousCase: updatedCase,
             answers: formattedAnswers.length > 0 ? formattedAnswers : undefined,
-            senderProfile: userProfile,
-            draftingForSelf: true,
+            ...getActiveSenderContext(userProfile, otherProfiles, activeProfileId),
           });
 
           setCaseState(effectiveCase);
@@ -420,7 +423,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                           ? 'Transcribing audio...'
                           : t('consultation.answer_placeholder', prefs.uiLang)
                       }
-                      className={`flex-1 min-w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                      className={`flex-1 min-w-0 w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
                         isTranscribing
                           ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
                           : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
@@ -447,14 +450,14 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                       </button>
                     ) : (
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2.5 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
+                        <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
                           <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-ping" />
                           {formatTime(recordSeconds)}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleStopVoice(mf.key)}
-                          className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
                           title="Stop recording"
                           aria-label="Stop recording"
                         >
@@ -477,7 +480,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
               <label className="text-xs font-medium text-munshi-muted">
                 Any specific dates, reference IDs, or notes you want included? (Optional)
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <input
                   type="text"
                   disabled={transcribingKey === '__additional_note__'}
@@ -488,7 +491,7 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                       ? 'Transcribing audio...'
                       : 'e.g., Meter No. 493021, Date of occurrence: 12th October...'
                   }
-                  className={`flex-1 min-w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
+                  className={`flex-1 min-w-0 w-0 rounded-xl border bg-munshi-surface px-3 py-2 text-xs text-munshi-foreground transition-all ${
                     transcribingKey === '__additional_note__'
                       ? 'border-munshi-accent/40 bg-munshi-accent-soft/20 text-munshi-muted'
                       : 'border-munshi-border placeholder:text-munshi-muted/60 focus:border-munshi-accent focus:outline-none focus:ring-1 focus:ring-munshi-accent'
@@ -514,14 +517,14 @@ export const PreDraftConsultation: React.FC<PreDraftConsultationProps> = ({
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2.5 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
+                    <span className="flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 px-2 py-1.5 text-[11px] font-mono font-bold text-red-600 dark:text-red-300 animate-pulse">
                       <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-ping" />
                       {formatTime(recordSeconds)}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleStopVoice('__additional_note__')}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white animate-pulse cursor-pointer shadow-xs active:scale-95 hover:bg-red-700 transition-colors"
                       title="Stop recording"
                       aria-label="Stop recording"
                     >

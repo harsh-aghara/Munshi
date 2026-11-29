@@ -20,6 +20,7 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { AttachmentTray } from '@/components/capture/AttachmentTray';
 import { useAttachmentStaging } from '@/hooks/useAttachmentStaging';
 import { MAX_ATTACHMENTS_PER_CASE, MAX_PDF_PAGES_PER_DOC } from '@/lib/document-validation';
+import { getActiveSenderContext } from '@/lib/profiles';
 import {
   Mic,
   Square,
@@ -62,6 +63,8 @@ export const WritingInput: React.FC = () => {
     caseState,
     authStatus,
     userProfile,
+    otherProfiles,
+    activeProfileId,
     theme,
     setShowSignInModal,
     setCaseState,
@@ -378,6 +381,8 @@ export const WritingInput: React.FC = () => {
         },
       ];
 
+      const senderContext = getActiveSenderContext(userProfile, otherProfiles, activeProfileId);
+
       const understoodCase = await MunshiApiClient.understand(
         {
           docTypeId: selectedFormat,
@@ -386,8 +391,8 @@ export const WritingInput: React.FC = () => {
           segments,
           docs: docsToSubmit,
           inputLang,
-          senderProfile: userProfile,
-          draftingForSelf: true,
+          senderProfile: senderContext.senderProfile,
+          draftingForSelf: senderContext.draftingForSelf,
         },
         controller.signal,
       );
@@ -423,7 +428,7 @@ export const WritingInput: React.FC = () => {
           tone,
           params: understoodCase.params || {},
           today: new Date().toISOString().split('T')[0],
-          senderProfile: userProfile,
+          senderProfile: senderContext.senderProfile,
         },
         snapshotDraft: initialDraft,
         initialOrbState: 'solving',

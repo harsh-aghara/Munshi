@@ -129,7 +129,7 @@ export async function streamGenerateDraft(
     .map((c) => `${c.label} ${c.email} ${c.snippet}`)
     .join(' ');
   const recipientText = caseState.recipientHint
-    ? `${caseState.recipientHint.org} ${caseState.recipientHint.dept || ''} ${caseState.recipientHint.location || ''}`
+    ? `${caseState.recipientHint.name || ''} ${caseState.recipientHint.designation || ''} ${caseState.recipientHint.org} ${caseState.recipientHint.dept || ''} ${caseState.recipientHint.location || ''}`
     : '';
   const currentDraftText = currentDraft
     ? currentDraft.blocks.map((b) => b.text).join(' ')

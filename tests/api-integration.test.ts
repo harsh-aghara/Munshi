@@ -850,6 +850,15 @@ test('PATCH /api/me/profile enforces Zod validation for profile fields and trims
     },
     async updateProfile(_userId, input) {
       stored.userProfile = { ...stored.userProfile, ...input.userProfile };
+      if (input.avatarUrl !== undefined) {
+        stored.avatarUrl = input.avatarUrl || null;
+      }
+      if (input.otherProfiles !== undefined) {
+        stored.otherProfiles = input.otherProfiles;
+      }
+      if (input.activeProfileId !== undefined) {
+        stored.activeProfileId = input.activeProfileId;
+      }
       return stored;
     },
   };
@@ -894,6 +903,68 @@ test('PATCH /api/me/profile enforces Zod validation for profile fields and trims
     assert.equal(body.userProfile.fullName, 'Ramesh Verma');
     assert.equal(body.userProfile.email, 'ramesh@example.com');
     assert.equal(body.userProfile.phone, '+91 98765 43210');
+
+    const multiProfileRes = await profilePatch(
+      createRequest(
+        'http://localhost:3000/api/me/profile',
+        'PATCH',
+        {
+          otherProfiles: [
+            {
+              id: 'client-1',
+              fullName: '  Kavita Rao  ',
+              email: 'kavita@example.com',
+              phone: '+91 91234 56789',
+              address: '10 Residency Road',
+              designation: 'Founder',
+              organization: 'Rao Studio',
+            },
+          ],
+          activeProfileId: 'client-1',
+        },
+        { 'x-forwarded-for': '10.0.0.99', 'x-test-user-id': 'user_multi_profile_test' },
+      ),
+    );
+    assert.equal(multiProfileRes.status, 200);
+    const multiBody = await multiProfileRes.json();
+    assert.equal(multiBody.otherProfiles.length, 1);
+    assert.equal(multiBody.otherProfiles[0].fullName, 'Kavita Rao');
+    assert.equal(multiBody.activeProfileId, 'client-1');
+
+    const badAvatarRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        avatarUrl: 'javascript:alert(1)',
+      }),
+    );
+    assert.equal(badAvatarRes.status, 400);
+    assert.equal((await badAvatarRes.json()).code, 'VALIDATION_FAILED');
+
+    const svgAvatarRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        avatarUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      }),
+    );
+    assert.equal(svgAvatarRes.status, 400);
+    assert.equal((await svgAvatarRes.json()).code, 'VALIDATION_FAILED');
+
+    const validDataAvatarRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        avatarUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      }),
+    );
+    assert.equal(validDataAvatarRes.status, 200);
+    assert.equal(
+      (await validDataAvatarRes.json()).avatarUrl,
+      'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    );
+
+    const resetAvatarRes = await profilePatch(
+      createRequest('http://localhost:3000/api/me/profile', 'PATCH', {
+        avatarUrl: '',
+      }),
+    );
+    assert.equal(resetAvatarRes.status, 200);
+    assert.equal((await resetAvatarRes.json()).avatarUrl, null);
   } finally {
     setProfileRepoForTesting(null);
   }
@@ -1056,7 +1127,7 @@ test('POST /api/understand rejects >5 attachments and merges doc contacts + send
             address: 'Indiranagar, Bengaluru',
           },
           draftingForSelf: true,
-        }),
+        }, { 'x-test-user-id': 'user_multidoc_understand' }),
       );
       assert.equal(res.status, 200);
       const data = await res.json();
@@ -1126,7 +1197,7 @@ test('POST /api/draft passes attachment manifest and preserves senderProfile gro
           fullName: 'Rohan Mehta',
           phone: '9876501234',
         },
-      });
+      }, { 'x-test-user-id': 'user_multidoc_draft' });
 
       const res = await draftPost(req);
       assert.equal(res.status, 200);
