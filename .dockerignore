@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.git
+.env
+.env.*
+*.env
+local-inputs
+messages
+.agents
+.claude
+.windsurf
+skills-lock.json
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store

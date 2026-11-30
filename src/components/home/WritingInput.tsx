@@ -659,7 +659,13 @@ export const WritingInput: React.FC = () => {
               />
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  if (authStatus === 'unauthenticated') {
+                    setShowSignInModal(true);
+                    return;
+                  }
+                  fileInputRef.current?.click();
+                }}
                 disabled={isBusy || summary.atCapacity}
                 title={
                   summary.atCapacity

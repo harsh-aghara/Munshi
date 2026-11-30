@@ -7,6 +7,7 @@
  * - Never logs request payload or response data
  */
 import { AppError } from '../errors';
+import { getConfiguredEnv } from '../env';
 
 const SARVAM_BASE_URL = 'https://api.sarvam.ai';
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -20,11 +21,11 @@ export interface SarvamRequestOptions {
 }
 
 function getApiKey(): string {
-  const key = process.env.SARVAM_API_KEY;
+  const key = getConfiguredEnv('SARVAM_API_KEY');
   if (!key) {
     throw new AppError(
       'INTERNAL',
-      'Missing SARVAM_API_KEY environment variable.',
+      'SARVAM_API_KEY is not set. Configure SARVAM_API_KEY to use voice dictation, OCR, translation, and speech synthesis.',
     );
   }
   return key;

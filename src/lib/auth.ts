@@ -2,9 +2,12 @@ import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db } from '@/db';
 import * as schema from '@/db/schema';
+import { getConfiguredEnv } from '@/server/env';
 
-const googleClientId = process.env.GOOGLE_CLIENT_ID || '';
-const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+const googleClientId = getConfiguredEnv('GOOGLE_CLIENT_ID');
+const googleClientSecret = getConfiguredEnv('GOOGLE_CLIENT_SECRET');
+const betterAuthSecret =
+  getConfiguredEnv('BETTER_AUTH_SECRET') || 'munshi-dev-secret-change-in-production-32b';
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -12,15 +15,19 @@ export const auth = betterAuth({
     schema,
     usePlural: true,
   }),
-  secret: process.env.BETTER_AUTH_SECRET || 'munshi-dev-secret-change-in-production-32b',
+  secret: betterAuthSecret,
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
-  socialProviders: {
-    google: {
-      clientId: googleClientId,
-      clientSecret: googleClientSecret,
-      overrideUserInfoOnSignIn: true,
-    },
-  },
+  ...(googleClientId && googleClientSecret
+    ? {
+        socialProviders: {
+          google: {
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+            overrideUserInfoOnSignIn: true,
+          },
+        },
+      }
+    : {}),
   user: {
     deleteUser: {
       enabled: true,
