@@ -1212,3 +1212,121 @@ test('POST /api/draft passes attachment manifest and preserves senderProfile gro
     },
   );
 });
+
+test('GET /api/health reports feature availability and treats placeholders as unset', async () => {
+  const prevSarvam = process.env.SARVAM_API_KEY;
+  const prevGoogleId = process.env.GOOGLE_CLIENT_ID;
+  const prevGoogleSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const prevSearch = process.env.SEARCH_API_KEY;
+
+  try {
+    process.env.SARVAM_API_KEY = 'your_sarvam_api_key_here';
+    process.env.GOOGLE_CLIENT_ID = '';
+    process.env.GOOGLE_CLIENT_SECRET = '';
+    delete process.env.SEARCH_API_KEY;
+
+    const res = await healthGet();
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(data.features, {
+      googleAuth: false,
+      sarvamAi: false,
+      recipientSearch: false,
+    });
+
+    const testUserHeader = { 'x-test-user-id': 'user_nokey_test' };
+
+    const understandRes = await understandPost(
+      createRequest(
+        'http://localhost:3000/api/understand',
+        'POST',
+        {
+          docTypeId: 'grievance',
+          segments: [{ id: 's1', startMs: 0, endMs: 0, text: 'hello', lang: 'en-IN' }],
+          docs: [],
+          inputLang: 'en-IN',
+        },
+        testUserHeader,
+      ),
+    );
+    assert.equal(understandRes.status, 500);
+    const errBody = await understandRes.json();
+    assert.match(errBody.message, /SARVAM_API_KEY is not set/);
+
+    const draftRes = await draftPost(
+      createRequest(
+        'http://localhost:3000/api/draft',
+        'POST',
+        {
+          case: {
+            caseId: 'case_nokey',
+            docType: 'general_letter',
+            docTypeSource: 'user',
+            params: {},
+            inputLang: 'en-IN',
+            segments: [],
+            evidence: [],
+            docs: [],
+            facts: [],
+            missing: [],
+            contacts: [],
+            round: 0,
+          },
+          letterLang: 'en-IN',
+          tone: { id: 'formal' },
+          params: {},
+          today: '2026-11-30',
+        },
+        testUserHeader,
+      ),
+    );
+    const draftFrames = (await draftRes.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const draftErr = draftFrames.find((f) => f.type === 'error');
+    assert.ok(draftErr);
+    assert.match(draftErr.error.message, /SARVAM_API_KEY is not set/);
+
+    const translateRes = await translatePost(
+      createRequest(
+        'http://localhost:3000/api/translate',
+        'POST',
+        {
+          draft: {
+            caseId: 'case_nokey_tr',
+            version: 1,
+            lang: 'en-IN',
+            docType: 'general_letter',
+            layout: 'letter',
+            tone: { id: 'formal' },
+            blocks: [{ id: 'b1', role: 'body', text: 'Hello', evidenceIds: [], grounding: 'verified' }],
+          },
+          targetLang: 'hi-IN',
+        },
+        testUserHeader,
+      ),
+    );
+    assert.equal(translateRes.status, 500);
+    assert.match((await translateRes.json()).message, /SARVAM_API_KEY is not set/);
+
+    const ttsRes = await ttsPost(
+      createRequest(
+        'http://localhost:3000/api/tts',
+        'POST',
+        {
+          text: 'Hello',
+          lang: 'en-IN',
+        },
+        testUserHeader,
+      ),
+    );
+    assert.equal(ttsRes.status, 500);
+    assert.match((await ttsRes.json()).message, /SARVAM_API_KEY is not set/);
+  } finally {
+    process.env.SARVAM_API_KEY = prevSarvam;
+    process.env.GOOGLE_CLIENT_ID = prevGoogleId;
+    process.env.GOOGLE_CLIENT_SECRET = prevGoogleSecret;
+    process.env.SEARCH_API_KEY = prevSearch;
+  }
+});

@@ -33,8 +33,9 @@ export async function planWebSearch(
   input: string,
   context?: { docTypeId?: string; isRecipientLookup?: boolean },
 ): Promise<WebSearchPlan> {
+  const { isEnvConfigured } = await import('../env');
   const cleanInput = input.trim();
-  if (!cleanInput || !process.env.SEARCH_API_KEY) {
+  if (!cleanInput || !isEnvConfigured('SEARCH_API_KEY')) {
     return { needsSearch: false, queries: [] };
   }
 

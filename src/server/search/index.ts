@@ -18,6 +18,7 @@ import {
   type RecipientHint,
 } from '@/contracts';
 import { AppError } from '../errors';
+import { getConfiguredEnv } from '../env';
 
 export interface SearchResultItem {
   title: string;
@@ -100,14 +101,14 @@ export async function executeWebSearch(
   options: WebSearchOptions = {},
 ): Promise<WebSearchResponse> {
   const provider = (process.env.SEARCH_PROVIDER || 'tavily').toLowerCase();
-  const apiKey = process.env.SEARCH_API_KEY;
+  const apiKey = getConfiguredEnv('SEARCH_API_KEY');
   const maxResults = options.maxResults ?? 5;
   const includeAnswer = options.includeAnswer ?? true;
 
   if (!apiKey) {
     throw new AppError(
       'INTERNAL',
-      'Missing SEARCH_API_KEY environment variable for recipient lookup.',
+      'SEARCH_API_KEY is not set. Configure SEARCH_API_KEY for recipient contact lookup.',
     );
   }
 

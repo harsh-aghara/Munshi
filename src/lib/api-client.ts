@@ -63,9 +63,16 @@ export class MunshiApiClient {
   }
 
   // GET /api/health
-  public static async health(signal?: AbortSignal): Promise<{ ok: boolean }> {
+  public static async health(signal?: AbortSignal): Promise<{
+    ok: boolean;
+    features?: {
+      googleAuth: boolean;
+      sarvamAi: boolean;
+      recipientSearch: boolean;
+    };
+  }> {
     const res = await fetch('/api/health', { signal });
-    return this.handleResponse<{ ok: boolean }>(res);
+    return this.handleResponse(res);
   }
 
   // POST /api/stt

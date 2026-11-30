@@ -51,20 +51,37 @@ It decouples **dictation language**, **document language**, **tone**, and **layo
 
 ## Getting Started
 
-### Prerequisites
+### Option 1: Docker Compose (Recommended — One Command, No `.env` Required)
+
+You can start Munshi and its PostgreSQL database immediately without creating a `.env` file or providing API keys:
+
+```bash
+git clone https://github.com/harsh-aghara/Munshi.git
+cd Munshi
+docker compose up --build
+```
+
+Open [http://localhost:3000](http://localhost:3000). The main studio, templates, settings, and multilingual UI load immediately; features that require external credentials (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `SARVAM_API_KEY`, `SEARCH_API_KEY`) display a clear "key not set" notice until configured.
+
+### Option 2: Local Node.js Development
+
+#### Prerequisites
 
 - **Node.js**: `>= 22.12.0`
-- **API Keys**:
+- **PostgreSQL**: Local Postgres (`docker compose up postgres -d`) or Neon
+- **Optional API Keys** (copy `.env.example` to `.env.local` to enable cloud auth and AI endpoints):
   - `SARVAM_API_KEY` from [Sarvam AI](https://www.sarvam.ai/)
+  - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` for Google sign-in
   - `SEARCH_API_KEY` (Tavily, Serper, or Brave) for recipient contact lookup
 
-### Setup
+#### Setup
 
 ```bash
 git clone https://github.com/harsh-aghara/Munshi.git
 cd Munshi
 cp .env.example .env.local
 npm install
+npm run db:push
 npm run dev
 ```
 
@@ -74,11 +91,14 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Variable | Required | Description |
 |---|:---:|---|
-| `SARVAM_API_KEY` | Yes | Sarvam AI subscription API key |
-| `REQUIRE_ACCESS_CODE` | No | Set to `true` to require `X-Access-Code` header on API routes |
-| `ACCESS_CODE` | No | Shared passphrase checked when `REQUIRE_ACCESS_CODE=true` |
+| `DATABASE_URL` | Yes (for auth/cloud sync) | PostgreSQL connection string (set automatically by `docker-compose.yml`) |
+| `SARVAM_API_KEY` | For AI features | Sarvam AI subscription API key (STT, OCR, LLM, translation, TTS) |
+| `BETTER_AUTH_SECRET` | For auth | Session signing secret (falls back to a local dev secret) |
+| `BETTER_AUTH_URL` | For auth | Public app URL (`http://localhost:3000` locally) |
+| `GOOGLE_CLIENT_ID` | For Google login | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | For Google login | Google OAuth client secret |
 | `SEARCH_PROVIDER` | No | Search adapter (`tavily`, `serper`, or `brave`; defaults to `tavily`) |
-| `SEARCH_API_KEY` | No | Search provider API key |
+| `SEARCH_API_KEY` | No | Search provider API key for recipient lookup |
 | `UPSTASH_REDIS_REST_URL` | No | Upstash Redis REST endpoint for rate limiting |
 | `UPSTASH_REDIS_REST_TOKEN` | No | Upstash Redis REST token |
 | `SARVAM_MODEL` | No | Override default LLM identifier (`sarvam-105b-conversations`) |

@@ -47,11 +47,12 @@ async function makeStreamingChatRequest(options: {
   onPlanning?: () => void;
   onContentDelta?: (delta: string, fullContent: string) => void;
 }): Promise<string> {
-  const apiKey = process.env.SARVAM_API_KEY;
+  const { getConfiguredEnv } = await import('../env');
+  const apiKey = getConfiguredEnv('SARVAM_API_KEY');
   if (!apiKey) {
     throw new AppError(
       'INTERNAL',
-      'Missing SARVAM_API_KEY environment variable.',
+      'SARVAM_API_KEY is not set. Configure SARVAM_API_KEY to enable AI drafting and understanding.',
     );
   }
 

@@ -1,6 +1,8 @@
+import { getFeatureAvailability } from '@/server/env';
+
 /**
  * Health check route.
- * Accessible without access code.
+ * Accessible without authentication; reports non-secret integration availability.
  */
 export async function GET() {
   return Response.json({
@@ -8,5 +10,6 @@ export async function GET() {
     version: '4.0',
     service: 'munshi-backend',
     timestamp: new Date().toISOString(),
+    features: getFeatureAvailability(),
   });
 }

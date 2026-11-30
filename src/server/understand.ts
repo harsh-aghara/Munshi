@@ -106,7 +106,7 @@ export async function processUnderstand(
       ? userInputText
       : [userInputText, docHeaderHint].filter(Boolean).join('\n').trim();
 
-  if (searchPlannerInput && process.env.SEARCH_API_KEY) {
+  if (searchPlannerInput && (await import('./env')).isEnvConfigured('SEARCH_API_KEY')) {
     try {
       const searchPlan = await planWebSearch(searchPlannerInput, { docTypeId });
       if (searchPlan.needsSearch && searchPlan.queries.length > 0) {
