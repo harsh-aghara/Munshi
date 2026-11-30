@@ -1,14 +1,13 @@
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: munshi-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: munshi
       POSTGRES_PASSWORD: munshi_dev_password
       POSTGRES_DB: munshi
     ports:
-      - '5433:5432'
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432'
     volumes:
       - munshi_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +20,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: munshi-app
     restart: unless-stopped
     depends_on:
       postgres:
